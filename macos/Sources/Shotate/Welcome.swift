@@ -56,8 +56,7 @@ enum ScreenRecording {
     }
 
     static func openSettings() {
-        NSWorkspace.shared.open(URL(string:
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        PermissionDragHelper.shared.begin(for: .screenRecording)
     }
 
     /// Quits and reopens Yapshot so it picks up a permission granted in System Settings.
@@ -136,6 +135,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         return r
     }()
     private let primary = NSButton(title: "Try a Capture", target: nil, action: nil)
+    private var dragRow: NSStackView?
     private var timer: Timer?
     private var openedSettings = false
     /// Wide enough that the permission notes wrap in a few lines and the window fits a laptop screen.
@@ -163,7 +163,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         window?.center()
         window?.makeKeyAndOrderFront(nil)
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self, self.window?.isVisible == true else { self?.timer?.invalidate(); return }
             self.refresh()
         }
@@ -263,9 +263,26 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         // The paste option belongs to Accessibility: indented to line up with its text.
         let pasteRow = NSStackView(views: [pasteBox])
         pasteRow.edgeInsets = NSEdgeInsets(top: 0, left: 40, bottom: 0, right: 0)
-        let card = NSStackView(views: [permissionsTitle, permissionsIntro, permission, settingsLink, separator(),
-                                       accessibility, pasteRow, separator(), microphone,
-                                       separator(), shortcut, separator(), mark])
+        var cardViews: [NSView] = [permissionsTitle, permissionsIntro]
+        if let dragURL = PermissionGuide.dragBundleURL(Bundle.main.bundleURL) {
+            let dragNote = NSTextField(wrappingLabelWithString:
+                "Tip: drag Yapshot right into the Screen Recording or Accessibility list in System Settings.")
+            dragNote.font = .systemFont(ofSize: 11)
+            dragNote.textColor = .secondaryLabelColor
+            dragNote.preferredMaxLayoutWidth = 500
+            let tile = YapshotDragTileView(url: dragURL, compact: true)
+            let row = NSStackView(views: [dragNote, tile])
+            row.orientation = .vertical
+            row.alignment = .leading
+            row.spacing = 6
+            tile.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            dragRow = row
+            cardViews.append(row)
+        }
+        cardViews.append(contentsOf: [permission, settingsLink, separator(),
+                                      accessibility, pasteRow, separator(), microphone,
+                                      separator(), shortcut, separator(), mark])
+        let card = NSStackView(views: cardViews)
         card.orientation = .vertical
         card.alignment = .leading
         card.spacing = 14
@@ -417,6 +434,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         micLabel.preferredMaxLayoutWidth = Self.noteWidth(beside: [micAllowButton], check: micStatusIcon)
         statusLabel.preferredMaxLayoutWidth = Self.noteWidth(beside: [allowButton, relaunchButton], check: statusIcon)
         axLabel.preferredMaxLayoutWidth = Self.noteWidth(beside: [axAllowButton], check: axStatusIcon)
+        dragRow?.isHidden = granted && ax
         fitHeight()
         primary.isEnabled = granted
     }
@@ -435,6 +453,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
             self?.allowButton.isEnabled = true
             self?.openedSettings = true
             self?.refresh()
+            PermissionDragHelper.shared.begin(for: .screenRecording)
         }
     }
 
@@ -449,18 +468,26 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         refresh()
     }
 
-    /// Shows macOS's prompt (which also adds Yapshot to the list), then the pane to turn it on.
+    /// Shows macOS's prompt (which also adds Yapshot to the list), then opens the pane with the floating drag guide.
     @objc private func allowAccessibility() {
-        // An entry left by an earlier build can show "on" while macOS refuses this one; clear only
-        // Yapshot's own, so the switch in System Settings means what it says.
-        let reset = Process()
-        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        reset.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "com.baney.snapmark"]
-        reset.standardOutput = FileHandle.nullDevice
-        reset.standardError = FileHandle.nullDevice
-        if (try? reset.run()) != nil { reset.waitUntilExit() }
-        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        axAllowButton.isEnabled = false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // An entry left by an earlier build can show "on" while macOS refuses this one; clear only
+            // Yapshot's own, so the switch in System Settings means what it says.
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "com.baney.snapmark"]
+            reset.standardOutput = FileHandle.nullDevice
+            reset.standardError = FileHandle.nullDevice
+            if (try? reset.run()) != nil { reset.waitUntilExit() }
+            DispatchQueue.main.async {
+                self?.axAllowButton.isEnabled = true
+                AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+                PermissionDragHelper.shared.begin(for: .accessibility) { [weak self] in
+                    self?.refresh()
+                }
+            }
+        }
     }
 
     /// Asks the first time; after a refusal macOS won't ask again, so open its settings pane instead.
