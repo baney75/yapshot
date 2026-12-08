@@ -131,6 +131,9 @@ final class GeneralPane: SettingsPane {
     private let permissionIcon = NSImageView()
     private let permissionLabel = NSTextField(labelWithString: "")
     private let permissionButton = NSButton(title: "Set Up…", target: nil, action: nil)
+    private let axIcon = NSImageView()
+    private let axLabel = NSTextField(labelWithString: "")
+    private let axButton = NSButton(title: "Allow…", target: nil, action: nil)
     private let folderMenu = NSPopUpButton()
     private let copyBox = NSButton(checkboxWithTitle: "Copy every capture to the clipboard", target: nil, action: nil)
     private let menuBox = NSButton(checkboxWithTitle: "Show Yapshot in the menu bar", target: nil, action: nil)
@@ -158,6 +161,12 @@ final class GeneralPane: SettingsPane {
         permissionButton.action = #selector(setUp)
         let permission = NSStackView(views: [permissionIcon, permissionLabel, permissionButton])
         permission.spacing = 8
+
+        axIcon.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+        axButton.target = self
+        axButton.action = #selector(allowAccessibility)
+        let accessibility = NSStackView(views: [axIcon, axLabel, axButton])
+        accessibility.spacing = 8
 
         folderMenu.target = self
         folderMenu.action = #selector(folderChosen)
@@ -190,7 +199,7 @@ final class GeneralPane: SettingsPane {
         updates.spacing = 8
 
         return [
-            form([("Screen Recording:", permission), ("Save captures to:", folderRow), ("Options:", options),
+            form([("Screen Recording:", permission), ("Accessibility:", accessibility), ("Save captures to:", folderRow), ("Options:", options),
                   ("Updates:", updates)]),
             separator(),
             note("Stable gets tested releases. Nightly is built every day from the newest code and may have "
@@ -210,6 +219,11 @@ final class GeneralPane: SettingsPane {
         permissionIcon.contentTintColor = granted ? .systemGreen : .systemOrange
         permissionLabel.stringValue = granted ? "Allowed" : "Off: Yapshot can't capture yet"
         permissionButton.isHidden = granted
+        let ax = AXIsProcessTrusted()
+        axIcon.image = NSImage(systemSymbolName: ax ? "checkmark.circle.fill" : "circle.dashed", accessibilityDescription: nil)
+        axIcon.contentTintColor = ax ? .systemGreen : .secondaryLabelColor
+        axLabel.stringValue = ax ? "Allowed" : (s.choosePaste ? "Off: needed for ⌘V paste chooser" : "Optional (for ⌘V paste chooser)")
+        axButton.isHidden = ax
         reloadFolderMenu(s.saveFolder)
         copyBox.state = s.copyOnCapture ? .on : .off
         pasteBox.state = s.choosePaste ? .on : .off
@@ -252,6 +266,13 @@ final class GeneralPane: SettingsPane {
     }
 
     @objc private func setUp() { app?.showWelcome() }
+
+    @objc private func allowAccessibility() {
+        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        PermissionDragHelper.shared.begin(for: .accessibility) { [weak self] in
+            self?.reload()
+        }
+    }
 
     @objc private func toggled(_ b: NSButton) {
         switch b {
