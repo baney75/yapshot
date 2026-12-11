@@ -96,11 +96,9 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
 
     func present() {
         guard let window else { return }
-        if !window.isVisible {
-            flow = PermissionSetup(granted: grants())
-            openedScreen = false
-            window.center()
-        }
+        flow = PermissionSetup(granted: grants())
+        openedScreen = false
+        if !window.isVisible { window.center() }
         back()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
@@ -129,21 +127,22 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         if before != flow { render() }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let settings = front == "com.apple.systempreferences"
+        let wasApproving = flow.approving
+        flow.focusChanged(settings: settings, authenticating: front == "com.apple.SecurityAgent"
+                          || front == "com.apple.LocalAuthentication.UIAgent")
+        if wasApproving != flow.approving { attempt += 1; render() }
         if showingIcon && !settings {
-            // Switching away ends the drag session. A later visit to Settings must not revive it.
             icon.dismiss()
             showingIcon = false
-            attempt += 1
-            if front != "com.apple.SecurityAgent" && front != "com.apple.LocalAuthentication.UIAgent" {
-                flow.cancel()
-                render()
-            }
-            return
         }
         let show = flow.showDragIcon(settingsVisible: settings)
         guard show && !showingIcon else { return }
         showingIcon = true
         icon.show(beside: window?.screen) { [weak self] in self?.back() }
+    }
+
+    private func armResume() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970 + 600, forKey: Self.resumeKey)
     }
 
     private func approve() {
@@ -167,7 +166,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
             pane = "ScreenCapture"
             openedScreen = true
             // macOS can quit and reopen Yapshot itself when the switch changes.
-            UserDefaults.standard.set(Date().timeIntervalSince1970 + 600, forKey: Self.resumeKey)
+            armResume()
         case .accessibility: pane = "Accessibility"
         case .microphone: pane = "Microphone"
         }
@@ -192,6 +191,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
                                approve: { [weak self] in self?.approve() },
                                skip: { [weak self] in self?.flow.skip(); self?.render() },
                                cancel: { [weak self] in self?.back() },
+                               relaunch: { [weak self] in self?.armResume(); ScreenRecording.relaunch() },
                                finish: { [weak self, weak app] capture in
                                    self?.close()
                                    if capture { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak app] in app?.capture(.area) } }
@@ -230,7 +230,7 @@ private struct WelcomePage: View {
     let settings: ShotateCore.Settings
     let records: Bool
     @State var login: Bool
-    let approve, skip, cancel: () -> Void
+    let approve, skip, cancel, relaunch: () -> Void
     let finish, changeLogin, changePaste: (Bool) -> Void
     let changeShortcut: (String) -> Void
     @State private var paste: Bool?
@@ -258,10 +258,9 @@ private struct WelcomePage: View {
                     Label(step == .microphone ? "Allow microphone access in macOS." :
                           "Drag Yapshot into the list if missing, then turn it on.", systemImage: "hand.draw")
                         .foregroundStyle(.secondary)
-                } else if step == .accessibility {
-                    pasteToggle
                 } else if step == .screen {
-                    Text("In System Settings, drag the Yapshot icon into the list if needed and turn on its switch.")
+                    Text(openedScreen ? "Still blocked after relaunch? Remove the old entry and drag Yapshot in again."
+                         : "In System Settings, drag the Yapshot icon into the list if needed and turn on its switch.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -279,16 +278,16 @@ private struct WelcomePage: View {
             Spacer(minLength: 0)
             HStack {
                 if step == nil {
-                    Button("Done") { finish(false) }
+                    Button("Try a Capture") { finish(true) }
                     Spacer()
-                    Button("Try a Capture") { finish(true) }.keyboardShortcut(.defaultAction)
+                    Button("Done") { finish(false) }.keyboardShortcut(.defaultAction)
                 } else {
                     if flow.approving != nil { Button("Back", action: cancel) }
                     else if step != .screen { Button("Skip", action: skip) }
                     else { Button("Later") { finish(false) } }
                     Spacer()
                     if step == .screen && openedScreen {
-                        Button("Relaunch Yapshot", action: ScreenRecording.relaunch)
+                        Button("Relaunch Yapshot", action: relaunch)
                     }
                     Button(flow.approving == nil ? "Approve" : "Open Settings", action: approve)
                         .keyboardShortcut(.defaultAction)

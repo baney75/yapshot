@@ -49,4 +49,29 @@ final class PermissionSetupTests: XCTestCase {
         flow.refresh(Set(PermissionSetup.Step.allCases))
         XCTAssertNil(flow.current)
     }
+
+    func testBackThenExplicitRelaunchResumesEvenAfterOnboarding() {
+        var flow = PermissionSetup(granted: [])
+        flow.approve()
+        flow.cancel()
+        XCTAssertTrue(PermissionSetup.shouldPresent(onboarded: true, arguments: ["--wait-for", "42", "--welcome"],
+                                                    resumedGrant: false))
+        XCTAssertFalse(PermissionSetup.shouldPresent(onboarded: true, arguments: [], resumedGrant: false))
+        XCTAssertTrue(PermissionSetup.shouldPresent(onboarded: true, arguments: [], resumedGrant: true))
+        XCTAssertEqual(PermissionSetup(granted: [.screen]).current, .accessibility)
+    }
+
+    func testAuthenticationOnlyReturnsToTheCurrentSettingsVisit() {
+        var flow = PermissionSetup(granted: [])
+        flow.approve()
+        flow.focusChanged(settings: true, authenticating: false)
+        flow.focusChanged(settings: false, authenticating: true)
+        XCTAssertFalse(flow.showDragIcon(settingsVisible: false))
+        flow.focusChanged(settings: true, authenticating: false)
+        XCTAssertTrue(flow.showDragIcon(settingsVisible: true))
+        flow.focusChanged(settings: false, authenticating: true)
+        flow.focusChanged(settings: false, authenticating: false)
+        flow.focusChanged(settings: true, authenticating: false)
+        XCTAssertFalse(flow.showDragIcon(settingsVisible: true))
+    }
 }

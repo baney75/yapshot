@@ -7,6 +7,11 @@ public struct PermissionSetup: Equatable {
     public private(set) var granted: Set<Step>
     public private(set) var skipped: Set<Step> = []
     public private(set) var approving: Step?
+    private var enteredSettings = false
+    public static func shouldPresent(onboarded: Bool, arguments: [String], resumedGrant: Bool) -> Bool {
+        !onboarded || arguments.contains("--welcome") || resumedGrant
+    }
+
     public var current: Step? {
         Step.allCases.first { !granted.contains($0) && !skipped.contains($0) }
     }
@@ -15,11 +20,21 @@ public struct PermissionSetup: Equatable {
 
     public mutating func refresh(_ grants: Set<Step>) {
         granted = grants
-        if approving != current { approving = nil }
+        if approving != current { cancel() }
     }
 
     public mutating func approve() { approving = current }
-    public mutating func cancel() { approving = nil }
+    public mutating func cancel() {
+        approving = nil
+        enteredSettings = false
+    }
+
+    public mutating func focusChanged(settings: Bool, authenticating: Bool) {
+        guard approving != nil else { return }
+        if settings { enteredSettings = true }
+        else if enteredSettings && !authenticating { cancel() }
+    }
+
     public mutating func skip() {
         guard let current, current != .screen, approving == nil else { return }
         skipped.insert(current)
