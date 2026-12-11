@@ -414,11 +414,12 @@ extension VoiceQuality {
         if localEscMonitor == nil {
             localEscMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard event.keyCode == 53 else { return event }
-                return MainActor.assumeIsolated {
-                    guard let self, self.phase.isVisible else { return event }
+                let handled = MainActor.assumeIsolated {
+                    guard let self, self.phase.isVisible else { return false }
                     self.dismiss()
-                    return nil
+                    return true
                 }
+                return handled ? nil : event
             }
         }
         if globalEscMonitor == nil {

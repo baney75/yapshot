@@ -52,9 +52,23 @@ if [ "${1:-}" = "--install" ]; then
   DEST="$HOME/Applications/Yapshot.app"
   # Yapshot was called Shotate, and Snapmark before that, and keeps its bundle ID, so its permission
   # and settings carry over.
+  # Matches GUI app processes only; headless `--cli` helpers (such as `--cli mcp`) are not quit by
+  # osascript and keep their mapped binary across a bundle swap.
   running() {
-    pgrep -f "$DEST/Contents/MacOS/Yapshot" >/dev/null || pgrep -f "/Shotate.app/Contents/MacOS/Shotate" >/dev/null \
-      || pgrep -f "/Snapmark.app/Contents/MacOS/Snapmark" >/dev/null
+    YAPSHOT_BIN="$DEST/Contents/MacOS/Yapshot" awk '
+      BEGIN { bin = ENVIRON["YAPSHOT_BIN"] }
+      {
+        cmd = $0
+        sub(/^[[:space:]]+/, "", cmd)
+        if (cmd ~ /[[:space:]]--cli([[:space:]]|$)/) next
+        if (cmd == bin || index(cmd, bin " ") == 1 \
+            || cmd ~ /^\/.*\/Shotate\.app\/Contents\/MacOS\/Shotate([[:space:]]|$)/ \
+            || cmd ~ /^\/.*\/Snapmark\.app\/Contents\/MacOS\/Snapmark([[:space:]]|$)/) {
+          found = 1; exit
+        }
+      }
+      END { exit(found ? 0 : 1) }
+    ' < <(ps -ww -eo args=)
   }
   # Quit by bundle ID (lets open editors save) instead of killing anything with a matching name.
   osascript -e 'tell application id "com.baney.snapmark" to quit' >/dev/null 2>&1 || true
