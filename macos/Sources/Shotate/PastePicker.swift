@@ -79,7 +79,9 @@ final class PastePicker {
         // In Yapshot's own windows ⌘V is theirs; while the chooser is up, ⌘V pastes its choice.
         // Without Accessibility a pick could only copy, and a claimed ⌘V can't be passed on, so
         // ⌘V stays the app's own until Yapshot is allowed (setup and the menu say so).
-        let ask = choices.shouldAsk(enabled: true, clipboardIsOurs: ours) && Date() >= holdOffUntil && AXIsProcessTrusted()
+        // macOS 27.2 (26B5091g) lacks the SDK's Date.>= symbol.
+        let ask = choices.shouldAsk(enabled: true, clipboardIsOurs: ours)
+            && Date().timeIntervalSince(holdOffUntil) >= 0 && AXIsProcessTrusted()
             && (!NSApp.isActive || chooser != nil)
         if ask != hotkeys.pasteClaimed { hotkeys.claimPaste(ask) }
     }

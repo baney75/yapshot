@@ -12,6 +12,7 @@ ARCHS=(--arch arm64)
 if xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1 && [ "${YAPSHOT_ARM64_ONLY:-}" != 1 ]; then ARCHS+=(--arch x86_64); fi
 swift build -c release "${ARCHS[@]}"
 BIN=$(swift build -c release "${ARCHS[@]}" --show-bin-path)/Yapshot
+bash scripts/check-date-imports.sh "$BIN"
 cp "$BIN" "$APP/Contents/MacOS/Yapshot"
 
 swift scripts/make-icon.swift build/Yapshot.iconset >/dev/null

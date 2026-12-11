@@ -64,7 +64,7 @@ final class AppLogFiles {
         var grown: [(path: String, from: Int, to: Int, modified: Date)] = []
         for f in candidates() {
             guard let a = try? fm.attributesOfItem(atPath: f), let size = (a[.size] as? NSNumber)?.intValue,
-                  let modified = a[.modificationDate] as? Date, modified >= started.addingTimeInterval(-1) else { continue }
+                  let modified = a[.modificationDate] as? Date, modified.timeIntervalSince(started) >= -1 else { continue }
             var from = sizes[f] ?? 0
             if size < from { from = 0 }  // Rotated or truncated: all of it is new.
             if size > from { grown.append((f, from, size, modified)) }
@@ -90,7 +90,7 @@ final class AppLogFiles {
         let reports = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Logs/DiagnosticReports")
         for f in (try? fm.contentsOfDirectory(atPath: reports.path)) ?? [] where names.contains(where: { f.hasPrefix($0) }) {
             let path = reports.appendingPathComponent(f).path
-            if let d = (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date, d >= started {
+            if let d = (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date, d.timeIntervalSince(started) >= 0 {
                 out.crashReports.append(path)
             }
         }
