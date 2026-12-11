@@ -1,4 +1,3 @@
 #!/bin/sh
-# Yapshot was called Shotate, and Snapmark before that. Installed as /usr/bin/shotate and
-# /usr/bin/snapmark, so keyboard shortcuts bound to `shotate --capture` or `snapmark --capture` keep working.
+# Forward existing keyboard shortcuts to Yapshot under either legacy command name.
 exec yapshot "$@"

@@ -13,7 +13,7 @@ enum AccessibilityPermission {
 /// Screen Recording permission. A running app may not see a change until it relaunches.
 ///
 /// macOS stores a grant together with the code signature of the build that asked. If that signature
-/// changes (older builds, as Snapmark, were signed ad hoc, so every build had a new one), the switch in
+/// changes, as it can with an ad hoc build, the switch in
 /// System Settings can show "on" while macOS still refuses this build, and flipping it doesn't help.
 /// `request()` therefore clears Yapshot's own entry before asking, so macOS records this build.
 enum ScreenRecording {
@@ -54,7 +54,7 @@ enum ScreenRecording {
     static func resetOwnEntry() -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        p.arguments = ["reset", "ScreenCapture", Bundle.main.bundleIdentifier ?? "com.baney.snapmark"]
+        p.arguments = ["reset", "ScreenCapture", Bundle.main.bundleIdentifier ?? "com.baney.yapshot"]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return false }
@@ -463,7 +463,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
             // Yapshot's own, so the switch in System Settings means what it says.
             let reset = Process()
             reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-            reset.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "com.baney.snapmark"]
+            reset.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "com.baney.yapshot"]
             reset.standardOutput = FileHandle.nullDevice
             reset.standardError = FileHandle.nullDevice
             if (try? reset.run()) != nil { reset.waitUntilExit() }

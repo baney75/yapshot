@@ -1,6 +1,6 @@
 # Removes Yapshot for the current user, and its settings. Screenshots are left alone.
 #   irm https://raw.githubusercontent.com/baney75/yapshot/main/uninstall.ps1 | iex
-# Also removes Shotate and Snapmark, the names Yapshot had before.
+# Include older installations and their settings.
 $ErrorActionPreference = "Stop"
 foreach ($name in "Yapshot", "Shotate", "Snapmark") {
   Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force

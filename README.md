@@ -17,7 +17,7 @@
   <b>Yapshot is a free, open-source screenshot and annotation tool for macOS, Windows and Linux.</b><br>
   Press a shortcut, drag over anything, circle or point at what matters, and press Return. It's on
   your clipboard, ready to paste. No account, no upsell, no analytics.<br>
-  <sub>Made by <a href="https://dbaney.com">Donovan Baney</a> · <a href="https://x.com/baney75">@baney75</a> · Formerly called Shotate, and Snapmark before that</sub>
+  <sub>Made by <a href="https://dbaney.com">Donovan Baney</a> · <a href="https://x.com/baney75">@baney75</a></sub>
 </p>
 
 <p align="center">
@@ -184,7 +184,8 @@ registered with `RegisterEventHotKey`, which macOS allows without extra permissi
 
 macOS ties that permission to the app's code signature. Yapshot's installer creates a local signing
 certificate the first time it runs, kept in its own keychain under
-`~/Library/Application Support/Snapmark/Signing` (it keeps the app's old name). The certificate
+`~/Library/Application Support/Yapshot/Signing`. When updating from the previous app ID, grant Screen Recording again and
+allow Accessibility if you use the paste chooser. The new certificate
 stays the same across updates, so macOS remembers your choice. It is never added to your login keychain and is trusted for nothing else.
 
 If Screen Recording is ever off, the menu bar menu shows **Allow Screen Recording…** at the top.
@@ -194,8 +195,7 @@ If Screen Recording is ever off, the menu bar menu shows **Allow Screen Recordin
 Every setting lives in one plain file: **`~/.config/yapshot/config.json`** on macOS and Linux,
 **`%APPDATA%\yapshot\config.json`** on Windows. The format is the same everywhere. Change it in
 **Settings…**, edit the file yourself, or let a script or AI agent edit it. Yapshot reloads the
-moment the file is saved, so there is nothing to restart. Settings from Shotate or Snapmark, the
-app's old names, carry over the first time Yapshot starts.
+moment the file is saved, so there is nothing to restart. Settings from earlier versions carry over the first time Yapshot starts.
 
 ```json
 {
@@ -284,7 +284,7 @@ curl -fsSL https://raw.githubusercontent.com/baney75/yapshot/main/uninstall.sh |
 ```
 
 This quits Yapshot and removes the app and its settings (on macOS, also its signing keychain), and
-any copy installed under its old names, Shotate and Snapmark. Your
+copies installed under earlier names. Your
 screenshots stay where they are. On Windows, uninstall Yapshot from Settings › Apps, or run:
 
 ```powershell

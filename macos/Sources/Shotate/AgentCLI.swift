@@ -110,7 +110,7 @@ enum AgentCLI {
     /// `yapshot mcp` servers agents keep running) count only if they answer, and only the app does.
     static func ping(wait: TimeInterval = 1) -> [String: Any]? {
         let me = getpid()
-        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.baney.snapmark")
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.baney.yapshot")
             .contains { $0.processIdentifier != me && !$0.isTerminated }
         guard others else { return nil }
         let r = post(["command": "status"], wait: wait)

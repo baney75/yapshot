@@ -546,8 +546,26 @@ final class ShotateCoreTests: XCTestCase {
         XCTAssertNil(label.styled(like: Mark(tool: .box, color: RGBA.palette[2], start: .zero, end: .zero)).fontSize)
     }
 
-    /// Settings from the Snapmark days carry over once and are never overwritten after that.
-    func testAdoptsSnapmarkConfigOnce() throws {
+    func testBundleChangePreservesPreferencesWithoutCopyingPermissionState() throws {
+        let id = "yapshot-test-" + UUID().uuidString
+        let old = id + ".old"
+        let d = try XCTUnwrap(UserDefaults(suiteName: id))
+        defer { d.removePersistentDomain(forName: old); d.removePersistentDomain(forName: id) }
+        d.setPersistentDomain(["onboarded": true, "copyOnCapture": false, "resetForBuild": "old",
+                               "recorderShortcutRestoreDone": true], forName: old)
+        d.set(true, forKey: "copyOnCapture")
+        Settings.adoptLegacyDefaults(into: d, from: old)
+        XCTAssertTrue(d.bool(forKey: "onboarded"))
+        XCTAssertTrue(d.bool(forKey: "copyOnCapture"))
+        XCTAssertTrue(d.bool(forKey: "recorderShortcutRestoreDone"))
+        XCTAssertNil(d.object(forKey: "resetForBuild"))
+        d.removeObject(forKey: "onboarded")
+        Settings.adoptLegacyDefaults(into: d, from: old)
+        XCTAssertNil(d.object(forKey: "onboarded"))
+    }
+
+    /// Earlier settings carry over once.
+    func testAdoptsEarliestConfigOnce() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yapshot-adopt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let old = dir.appendingPathComponent("snapmark/config.json"), new = dir.appendingPathComponent("yapshot/config.json")
@@ -561,20 +579,20 @@ final class ShotateCoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: old.path), "the old file stays")
     }
 
-    /// The Shotate config carries over to Yapshot once, and beats an older Snapmark one.
-    func testAdoptsShotateConfigBeforeSnapmark() throws {
+    /// The newest legacy config wins.
+    func testAdoptsNewerLegacyConfigFirst() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yapshot-adopt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let shotate = dir.appendingPathComponent("shotate/config.json"), snapmark = dir.appendingPathComponent("snapmark/config.json")
+        let shotate = dir.appendingPathComponent("shotate/config.json"), earliest = dir.appendingPathComponent("snapmark/config.json")
         let new = dir.appendingPathComponent("yapshot/config.json")
-        for (url, folder) in [(shotate, "~/Pictures"), (snapmark, "~/Desktop")] {
+        for (url, folder) in [(shotate, "~/Pictures"), (earliest, "~/Desktop")] {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(#"{"saveFolder": "\#(folder)"}"#.utf8).write(to: url)
         }
-        XCTAssertTrue(Settings.adoptLegacyConfig(from: [shotate, snapmark], to: new))
+        XCTAssertTrue(Settings.adoptLegacyConfig(from: [shotate, earliest], to: new))
         XCTAssertEqual(try Settings.load(from: new).saveFolder.path, NSHomeDirectory() + "/Pictures")
         XCTAssertTrue(FileManager.default.fileExists(atPath: shotate.path), "the Shotate file stays")
-        XCTAssertFalse(Settings.adoptLegacyConfig(from: [shotate, snapmark], to: new), "only the first time")
+        XCTAssertFalse(Settings.adoptLegacyConfig(from: [shotate, earliest], to: new), "only the first time")
         XCTAssertEqual(Settings.legacyConfigURLs.map { $0.deletingLastPathComponent().lastPathComponent }, ["shotate", "snapmark"])
     }
 

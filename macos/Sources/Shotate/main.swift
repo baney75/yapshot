@@ -74,15 +74,18 @@ if let pid = waitPid {
     for _ in 0..<100 where kill(pid, 0) == 0 { usleep(100_000) }
 }
 
-// One copy at a time. Yapshot keeps Snapmark's bundle ID (it was Shotate before that), so an old
-// Snapmark or Shotate still running (say, a copy installed somewhere else) would fight it for the
-// shortcuts: quit that one. If another Yapshot is already running, hand over to it.
-for other in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-where other.processIdentifier != getpid() && other.processIdentifier != waitPid && !other.isTerminated {
-    if ["Snapmark.app", "Shotate.app"].contains(other.bundleURL?.lastPathComponent ?? "") {
+// A previous installation may still own the shortcuts after the bundle ID changes.
+// Keep its CLI helpers alive and let the GUI finish saving before taking over.
+let currentID = Bundle.main.bundleIdentifier ?? "com.baney.yapshot"
+let instances = [currentID, Settings.legacyBundleID].flatMap {
+    NSRunningApplication.runningApplications(withBundleIdentifier: $0)
+}
+for other in instances where other.processIdentifier != getpid() && other.processIdentifier != waitPid && !other.isTerminated {
+    if other.bundleIdentifier == Settings.legacyBundleID {
+        guard other.activationPolicy != .prohibited else { continue }
         other.terminate()
-        // Let it let go of the shortcuts and the menu bar icon (up to 5 s).
         for _ in 0..<50 where !other.isTerminated { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        if !other.isTerminated { exit(1) }
     } else {
         other.activate()
         exit(0)

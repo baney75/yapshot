@@ -1,7 +1,5 @@
-; Yapshot was called Shotate, and Snapmark before that, each with its own install folder and
-; uninstall entry. Carry over Open at login, then remove the old app so only one copy runs. An
-; update from Shotate runs this installer silently and can't start the new app itself, so the
-; installer starts it.
+; Carry over Open at login before removing older installs. The previous updater runs this
+; installer silently and cannot launch Yapshot itself.
 Var ReplacedOldApp
 
 !macro NSIS_HOOK_PREINSTALL

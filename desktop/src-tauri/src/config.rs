@@ -87,7 +87,7 @@ pub fn path() -> PathBuf {
     config_root().join("yapshot").join("config.json")
 }
 
-/// Where the app kept its config before it was Yapshot, newest name first: Shotate, then Snapmark.
+/// Yapshot imports older settings once, newest location first.
 pub fn legacy_paths() -> [PathBuf; 2] {
     ["shotate", "snapmark"].map(|name| config_root().join(name).join("config.json"))
 }
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn adopts_the_snapmark_config_once() {
+    fn adopts_the_earliest_config_once() {
         let dir = std::env::temp_dir().join(format!("yapshot-adopt-{}", std::process::id()));
         let (old, new) = (
             dir.join("snapmark/config.json"),
@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn adopts_the_shotate_config_before_snapmark() {
+    fn adopts_the_newer_legacy_config_first() {
         let dir = std::env::temp_dir().join(format!("yapshot-adopt2-{}", std::process::id()));
         let olds = [dir.join("shotate/config.json"), dir.join("snapmark/config.json")];
         let new = dir.join("yapshot/config.json");
@@ -406,7 +406,7 @@ mod tests {
             std::fs::write(p, format!(r#"{{"copyOnCapture": {copy}}}"#)).unwrap();
         }
         assert!(adopt_legacy(&olds, &new));
-        assert!(!load(&new).unwrap().unwrap().copy_on_capture, "Shotate's file, not Snapmark's");
+        assert!(!load(&new).unwrap().unwrap().copy_on_capture, "the newer settings take precedence");
         assert!(olds[0].exists(), "the Shotate file stays");
         assert!(!adopt_legacy(&olds, &new), "only the first time");
         assert!(legacy_paths()[0].ends_with("shotate/config.json"));

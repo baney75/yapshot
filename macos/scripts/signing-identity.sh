@@ -4,14 +4,12 @@
 # changes on every build, so macOS forgot the permission after each update; a stable local
 # certificate keeps it. The key lives in its own keychain under Application Support. It never
 # touches the login keychain and is not trusted for anything else.
-#   scripts/signing-identity.sh   ->  "Snapmark Local Signing<TAB>/path/to/snapmark-signing.keychain-db"
+#   scripts/signing-identity.sh   ->  "Yapshot Local Signing<TAB>/path/to/yapshot-signing.keychain-db"
 # Passwords go through files and stdin, never command-line arguments, so `ps` can't show them.
-# The names say Snapmark, the app's name before 0.12: renaming them would make a new certificate,
-# and macOS would ask for Screen Recording again.
 set -euo pipefail
-NAME="Snapmark Local Signing"
-DIR="$HOME/Library/Application Support/Snapmark/Signing"
-KC="$DIR/snapmark-signing.keychain-db"
+NAME="Yapshot Local Signing"
+DIR="$HOME/Library/Application Support/Yapshot/Signing"
+KC="$DIR/yapshot-signing.keychain-db"
 PASS_FILE="$DIR/keychain-password"
 
 # `security -i` reads commands from stdin. The password is base64, so it needs no further quoting.
@@ -56,7 +54,7 @@ CFG
   keychain "import \"$TMP/id.p12\" -k \"$KC\" -P $(cat "$TMP/p12pass") -T /usr/bin/codesign"
   keychain "set-key-partition-list -S apple-tool:,apple: -s -k $PW \"$KC\""
   unset PW
-  healthy || { echo "could not create the Snapmark signing identity" >&2; exit 1; }
+  healthy || { echo "could not create the Yapshot signing identity" >&2; exit 1; }
 fi
 security set-keychain-settings -l -t 300 "$KC"   # also tightens keychains made before this setting
 printf '%s\t%s\n' "$NAME" "$KC"

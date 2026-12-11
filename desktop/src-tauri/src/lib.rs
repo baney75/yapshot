@@ -726,9 +726,8 @@ fn autostart(app: AppHandle, enable: Option<bool>) -> bool {
     manager.is_enabled().unwrap_or(false)
 }
 
-/// Yapshot was called Shotate, and Snapmark before 0.12. On Linux the Open at login entry is a
-/// desktop file named after the app; this turns on Yapshot's own and removes the old ones. (On
-/// Windows the installer carries the setting over, because removing the old app deletes its entry.)
+/// Linux names login entries after the app. Enable Yapshot at login before removing old entries.
+/// On Windows the installer carries this setting over before it removes the old app.
 fn adopt_legacy_autostart(app: &AppHandle) {
     if !cfg!(target_os = "linux") {
         return;

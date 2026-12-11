@@ -49,7 +49,25 @@ public struct Settings: Equatable {
     static let legacyV14VoiceNoteShortcut = "cmd+shift+r"
     public static let channels = ["stable", "nightly"]
     public static let configURL = URL(fileURLWithPath: NSHomeDirectory() + "/.config/yapshot/config.json")
-    /// Where the app kept its config before it was Yapshot, newest name first: Shotate, then Snapmark.
+    public static let legacyBundleID = "com.baney.snapmark"
+
+    /// Carry over preferences once. Permission prompts belong to the new signed app.
+    public static func adoptLegacyDefaults(into defaults: UserDefaults = .standard,
+                                           from domain: String = legacyBundleID) {
+        let marker = "adoptedLegacyDefaults"
+        guard !defaults.bool(forKey: marker) else { return }
+        if let old = defaults.persistentDomain(forName: domain) {
+            let keys = ["saveFolder", "copyOnCapture", "showMenuBarIcon", "captureShortcut",
+                        "captureHotkeyEnabled", "commandHotkeys", "onboarded",
+                        "recorderShortcutRestoreDone", "reportedTakenShortcuts", "loginItemMoveWanted"]
+            for key in keys where defaults.object(forKey: key) == nil {
+                if let value = old[key] { defaults.set(value, forKey: key) }
+            }
+        }
+        defaults.set(true, forKey: marker)
+    }
+
+    /// Earlier config locations, newest first.
     public static let legacyConfigURLs = ["shotate", "snapmark"].map {
         URL(fileURLWithPath: NSHomeDirectory() + "/.config/\($0)/config.json")
     }
@@ -228,7 +246,7 @@ public struct Settings: Equatable {
         try json().write(to: url, options: .atomic)
     }
 
-    /// Settings from before the config file existed (domain com.baney.snapmark).
+    /// Settings from before the config file existed.
     public static func migrated(from d: UserDefaults) -> Settings {
         var s = Settings()
         if let path = d.string(forKey: "saveFolder"), !path.isEmpty {

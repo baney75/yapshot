@@ -17,8 +17,7 @@ $setup = Join-Path $env:TEMP $asset.name
 Write-Host "==> Downloading $($asset.name)"
 Invoke-WebRequest $asset.browser_download_url -OutFile $setup -UseBasicParsing
 Write-Host "==> Installing"
-# The setup removes Shotate and Snapmark (the old names) itself, keeps Open at login, and starts
-# Yapshot when it replaced Shotate.
+# Setup migrates Open at login and may start Yapshot after replacing an older app.
 # Wait for the setup only: -Wait would also wait for the Yapshot it starts.
 $p = Start-Process $setup -ArgumentList "/S" -PassThru
 $p.WaitForExit()
