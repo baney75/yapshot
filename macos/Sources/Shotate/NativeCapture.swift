@@ -245,13 +245,26 @@ enum BackgroundCursor {
 }
 
 /// The full-screen chooser over the frozen screens: drag out an area, or (in window mode, or after
-/// Space) click a window. Esc, the Cancel button, a right-click, or pressing a capture/record
+/// Space) click a window. Esc, a right-click, or pressing a capture/record
 /// shortcut again always dismisses it.
 final class Picker {
     enum Choice {
         /// In AppKit global coordinates, within `screen`.
         case area(screen: NSScreen, rect: CGRect)
         case window(CGWindowID)
+    }
+
+    /// Exercise the real picker without displaying it, capturing the desktop or claiming shortcuts.
+    static func checkTopEdge(image: CGImage) -> Bool {
+        guard let screen = NSScreen.main else { return false }
+        let picker = Picker(windows: [], windowMode: false) { _ in }
+        let window = PickerWindow(screen: screen, image: image, picker: picker)
+        defer { window.close() }
+        guard let content = window.contentView else { return false }
+        let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+        let point = CGPoint(x: visible.midX, y: visible.maxY - 30)
+        // The old instruction bar intercepted clicks here, blocking selection at the top center.
+        return content.hitTest(point) === window.overlay
     }
 
     static var current: Picker?
@@ -424,10 +437,7 @@ final class Picker {
     }
 
     func refresh() {
-        for w in overlays {
-            w.overlay.update()
-            w.updateHint()
-        }
+        for w in overlays { w.overlay.update() }
     }
 
     private func finish(_ choice: Choice) {
@@ -454,14 +464,9 @@ final class Picker {
 private final class PickerWindow: NSPanel {
     let overlay: PickerView
     private weak var picker: Picker?
-    private let screenRef: NSScreen
-    private let hintLabel = NSTextField(labelWithString: "")
-    private var cancelBar: NSView?
-    private var cancelRow: NSStackView?
 
     init(screen: NSScreen, image: CGImage, picker: Picker) {
         self.picker = picker
-        self.screenRef = screen
         overlay = PickerView(screen: screen, image: image, picker: picker)
         super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
                    defer: false)
@@ -475,17 +480,10 @@ private final class PickerWindow: NSPanel {
         hasShadow = false
         isOpaque = true
         backgroundColor = .black
-        // Keep the layer-hosting PickerView and the clickable Cancel HUD as siblings in a plain container.
-        let container = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
-        overlay.frame = container.bounds
-        container.addSubview(overlay)
-        let bar = makeCancelBar(picker: picker)
-        cancelBar = bar
-        container.addSubview(bar)
-        contentView = container
+        // Leave the entire image available for selection, including the top edge.
+        contentView = overlay
         initialFirstResponder = overlay
         makeFirstResponder(overlay)
-        updateHint()
     }
 
     override var canBecomeKey: Bool { true }
@@ -514,82 +512,6 @@ private final class PickerWindow: NSPanel {
     override func cancelOperation(_ sender: Any?) {
         picker?.cancel(reason: .escape)
     }
-
-    func updateHint() {
-        guard let picker else { return }
-        if picker.windowMode {
-            hintLabel.stringValue = picker.toggles ? "Click a window  ·  Space: area  ·  Esc" : "Click a window  ·  Esc"
-        } else {
-            hintLabel.stringValue = picker.toggles ? "Drag an area  ·  Space: window  ·  Esc" : "Drag an area  ·  Esc"
-        }
-        layoutCancelBar()
-    }
-
-    private func layoutCancelBar() {
-        guard let bar = cancelBar, let row = cancelRow else { return }
-        let size = row.fittingSize
-        row.frame = CGRect(origin: .zero, size: size)
-        bar.layer?.cornerRadius = size.height / 2
-        let vf = screenRef.visibleFrame
-        let x = vf.midX - screenRef.frame.minX - size.width / 2
-        let y = vf.maxY - screenRef.frame.minY - size.height - 14
-        bar.frame = CGRect(origin: CGPoint(x: max(12, x), y: max(12, y)), size: size)
-    }
-
-    /// Always-visible top-center Cancel pill so the fullscreen overlay can be dismissed with a single click.
-    private func makeCancelBar(picker: Picker) -> NSView {
-        hintLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        hintLabel.textColor = NSColor(white: 1, alpha: 0.88)
-
-        let close = PickerCancelButton(title: "Cancel", target: nil, action: nil)
-        close.isBordered = false
-        close.wantsLayer = true
-        close.layer?.backgroundColor = NSColor(white: 1, alpha: 0.16).cgColor
-        close.layer?.cornerRadius = 11
-        close.attributedTitle = NSAttributedString(string: "Cancel", attributes: [
-            .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
-        if let xmark = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Cancel")?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .bold)) {
-            close.image = xmark
-            close.contentTintColor = .white
-            close.imagePosition = .imageLeading
-            close.imageHugsTitle = true
-        }
-        close.widthAnchor.constraint(equalToConstant: 74).isActive = true
-        close.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        close.target = close
-        close.action = #selector(PickerCancelButton.clicked)
-        close.onClick = { [weak picker] in picker?.cancel(reason: .closeButton) }
-        close.toolTip = "Cancel (Esc)"
-
-        let row = NSStackView(views: [hintLabel, close])
-        row.spacing = 12
-        row.edgeInsets = NSEdgeInsets(top: 6, left: 14, bottom: 6, right: 6)
-        cancelRow = row
-
-        let bar = PickerBarView(frame: .zero)
-        bar.wantsLayer = true
-        bar.layer?.backgroundColor = Brand.ink.withAlphaComponent(0.92).cgColor
-        bar.layer?.borderColor = Brand.edge.cgColor
-        bar.layer?.borderWidth = 1
-        bar.layer?.masksToBounds = true
-        bar.appearance = NSAppearance(named: .darkAqua)
-        bar.addSubview(row)
-        return bar
-    }
-}
-
-private final class PickerBarView: NSView {
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
-    override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-private final class PickerCancelButton: NSButton {
-    var onClick: () -> Void = {}
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
-    @objc func clicked() { onClick() }
 }
 
 /// One screen's frozen image with the selection drawn over it. Layers do the drawing, so moving the
