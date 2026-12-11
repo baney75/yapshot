@@ -13,7 +13,17 @@ uninstall_macos() {
   fi
   osascript -e 'tell application id "com.baney.snapmark" to quit' >/dev/null 2>&1 || true
   for _ in $(seq 1 25); do
-    pgrep -f "/(Yapshot|Shotate|Snapmark).app/Contents/MacOS/" >/dev/null || break; sleep 0.2
+    awk '
+      {
+        cmd = $0
+        sub(/^[[:space:]]+/, "", cmd)
+        if (cmd ~ /[[:space:]]--cli([[:space:]]|$)/) next
+        if (cmd ~ /^\/.*\/(Yapshot|Shotate|Snapmark)\.app\/Contents\/MacOS\/(Yapshot|Shotate|Snapmark)([[:space:]]|$)/) {
+          found = 1; exit
+        }
+      }
+      END { exit(found ? 0 : 1) }
+    ' < <(ps -ww -eo args=) || break; sleep 0.2
   done
   for name in Yapshot Shotate Snapmark; do
     rm -rf "$HOME/Applications/$name.app"
