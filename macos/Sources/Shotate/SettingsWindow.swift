@@ -4,7 +4,7 @@ import ShotateCore
 /// Yapshot Settings: a standard macOS settings window with a toolbar of panes. Every control
 /// applies at once and writes ~/.config/yapshot/config.json; edits to that file (by hand or by
 /// an agent) show up here as soon as Yapshot reloads it.
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private weak var app: AppDelegate?
     private let panes: [SettingsPane]
 
@@ -28,6 +28,7 @@ final class SettingsWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.moveToActiveSpace)  // open on the Space the user is looking at
         super.init(window: window)
+        window.delegate = self
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -36,6 +37,11 @@ final class SettingsWindowController: NSWindowController {
         NSApp.activate(ignoringOtherApps: true)
         if window?.isVisible != true { window?.center() }
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    // Refresh permission status when the user returns from System Settings.
+    func windowDidBecomeKey(_ notification: Notification) {
+        for case let general as GeneralPane in panes { general.reload() }
     }
 
     /// Shows the app's current settings, e.g. after the config file changed on disk.
@@ -268,10 +274,7 @@ final class GeneralPane: SettingsPane {
     @objc private func setUp() { app?.showWelcome() }
 
     @objc private func allowAccessibility() {
-        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-        PermissionDragHelper.shared.begin(for: .accessibility) { [weak self] in
-            self?.reload()
-        }
+        AccessibilityPermission.request()
     }
 
     @objc private func toggled(_ b: NSButton) {
