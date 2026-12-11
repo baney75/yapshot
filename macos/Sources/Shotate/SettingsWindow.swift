@@ -139,7 +139,7 @@ final class GeneralPane: SettingsPane {
     private let permissionButton = NSButton(title: "Set Up…", target: nil, action: nil)
     private let axIcon = NSImageView()
     private let axLabel = NSTextField(labelWithString: "")
-    private let axButton = NSButton(title: "Allow…", target: nil, action: nil)
+    private let axButton = NSButton(title: "Set Up…", target: nil, action: nil)
     private let folderMenu = NSPopUpButton()
     private let copyBox = NSButton(checkboxWithTitle: "Copy every capture to the clipboard", target: nil, action: nil)
     private let menuBox = NSButton(checkboxWithTitle: "Show Yapshot in the menu bar", target: nil, action: nil)
@@ -170,7 +170,7 @@ final class GeneralPane: SettingsPane {
 
         axIcon.symbolConfiguration = .init(pointSize: 15, weight: .regular)
         axButton.target = self
-        axButton.action = #selector(allowAccessibility)
+        axButton.action = #selector(setUp)
         let accessibility = NSStackView(views: [axIcon, axLabel, axButton])
         accessibility.spacing = 8
 
@@ -272,10 +272,6 @@ final class GeneralPane: SettingsPane {
     }
 
     @objc private func setUp() { app?.showWelcome() }
-
-    @objc private func allowAccessibility() {
-        AccessibilityPermission.request()
-    }
 
     @objc private func toggled(_ b: NSButton) {
         switch b {

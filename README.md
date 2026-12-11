@@ -154,7 +154,7 @@ neither key steals a shortcut already in use.
 
 Yapshot checks GitHub once a day and shows **Update to Yapshot x.y.z…** at the top of its menu
 when there is one. Click it, or **Check for Updates…**, and it installs itself and restarts. Your
-settings, shortcuts and permission stay as they are.
+settings and shortcuts carry over. A change of app ID requires fresh macOS permissions.
 
 On a Mac, pick a channel in **Settings › General › Updates**:
 
@@ -176,11 +176,11 @@ command again (on a Mac, add `-s -- --nightly` after `bash` for nightly). How it
 desktop's screenshot portal, which may ask once; if your desktop has no portal backend, Yapshot
 uses `grim`, `gnome-screenshot` or `spectacle` instead.
 
-On **macOS**, Yapshot needs one permission, **Screen Recording**, and the welcome window asks for it with
-one click. Voice notes add **Microphone** (only while a voice note you started records); macOS asks
-the first time you use it. If macOS ever shows the switch as on while Yapshot still can't capture, click **Allow…**
-again: Yapshot clears its own stale entry and asks fresh. It needs no Input Monitoring, and Accessibility only if you turn on the paste chooser, which types the paste for you. The global shortcut is
-registered with `RegisterEventHotKey`, which macOS allows without extra permission.
+On **macOS**, Welcome shows one permission at a time. Click **Approve** for **Screen Recording**.
+Drag the small Yapshot icon into the list in System Settings if needed and turn on the switch.
+Yapshot returns to setup when it sees the grant. If macOS needs a restart of the app, choose
+**Relaunch Yapshot**. **Accessibility** lets the paste chooser press ⌘V for you. **Microphone**
+uses the macOS prompt for voice notes. You can skip either optional step.
 
 macOS ties that permission to the app's code signature. Yapshot's installer creates a local signing
 certificate the first time it runs, kept in its own keychain under
