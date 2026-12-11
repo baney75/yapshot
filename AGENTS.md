@@ -1,10 +1,8 @@
 # Yapshot: notes for coding agents
 
-The product is Yapshot (repo baney75/yapshot), formerly Shotate (renamed in this release) and
-Snapmark before that (renamed in 0.12.0). The bundle ID `com.baney.snapmark`, the local folders
-`~/Projects/snapmark` and `~/Projects/shotate`, the Swift targets and folders `ShotateCore` and
-`Shotate`, the `shotate` command alias and a few internal identifiers keep the old names only as
-code. Never call the app Snapmark or Shotate in prose, PRs or commits.
+The product is Yapshot (repo baney75/yapshot). Its bundle ID is `com.baney.yapshot`.
+Use Yapshot in prose, PRs and commits. Keep old IDs, paths, URL schemes and command aliases
+where upgrades depend on them. Swift targets still use Shotate and ShotateCore.
 
 ## Checks
 

@@ -3,7 +3,7 @@
   "productName": "Yapshot",
   "mainBinaryName": "yapshot",
   "version": "../package.json",
-  "identifier": "com.baney.snapmark",
+  "identifier": "com.baney.yapshot",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",

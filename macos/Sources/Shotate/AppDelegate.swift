@@ -3,7 +3,7 @@ import OSLog
 import ServiceManagement
 import ShotateCore
 
-private let log = Logger(subsystem: "com.baney.snapmark", category: "config")
+private let log = Logger(subsystem: "com.baney.yapshot", category: "config")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             s.voiceQuality = quality
             return s.newVoiceNoteURL()
         }
+        Settings.adoptLegacyDefaults()
         Settings.adoptLegacyConfig()
         moveLoginItem()
         settings = loadConfig() ?? settings
@@ -809,7 +810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Launch at login
 
-    /// Open at login was registered for Snapmark.app or Shotate.app. Registering again once points it at
+    /// Open at login may still reference an older app. Registering again once points it at
     /// Yapshot.app; macOS keeps the old path otherwise, and the item stops working once that app is gone.
     /// The wish is saved before unregistering, so a failed register is tried again on the next launch.
     private func moveLoginItem() {

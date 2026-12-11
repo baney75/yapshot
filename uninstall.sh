@@ -1,6 +1,5 @@
 #!/bin/bash
-# Removes Yapshot and its settings. Screenshots are left alone. Also removes Shotate and Snapmark,
-# the names Yapshot had before.
+# Removes Yapshot and its settings. Screenshots are left alone. Also removes earlier app versions.
 #   curl -fsSL https://raw.githubusercontent.com/baney75/yapshot/main/uninstall.sh | bash
 # Windows: run "Uninstall Yapshot" from Settings › Apps, or uninstall.ps1.
 set -euo pipefail
@@ -11,7 +10,9 @@ uninstall_macos() {
     launchctl bootout "gui/$(id -u)" "$AGENT" >/dev/null 2>&1 || launchctl unload -w "$AGENT" >/dev/null 2>&1 || true
     rm -f "$AGENT"
   fi
-  osascript -e 'tell application id "com.baney.snapmark" to quit' >/dev/null 2>&1 || true
+  for id in com.baney.yapshot com.baney.snapmark; do
+    osascript -e "if application id \"$id\" is running then tell application id \"$id\" to quit" >/dev/null 2>&1 || true
+  done
   for _ in $(seq 1 25); do
     awk '
       {
@@ -33,9 +34,11 @@ uninstall_macos() {
   for cmd in yapshot shotate; do
     case "$(readlink "$HOME/.local/bin/$cmd" 2>/dev/null)" in */Yapshot.app/*|*/Shotate.app/*) rm -f "$HOME/.local/bin/$cmd" ;; esac
   done
+  defaults delete com.baney.yapshot >/dev/null 2>&1 || true
   defaults delete com.baney.snapmark >/dev/null 2>&1 || true
   rm -rf "$HOME/.config/yapshot" "$HOME/.config/shotate" "$HOME/.config/snapmark"
   # The Screen Recording entry clears itself once the app is gone; this removes it right away.
+  tccutil reset ScreenCapture com.baney.yapshot >/dev/null 2>&1 || true
   tccutil reset ScreenCapture com.baney.snapmark >/dev/null 2>&1 || true
 }
 

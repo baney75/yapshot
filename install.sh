@@ -59,9 +59,8 @@ asset_url() {
     | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$1" | head -1
 }
 
-# Yapshot was called Shotate, and Snapmark before 0.12. The .deb and .rpm replace the old package
-# themselves and keep `shotate` and `snapmark` commands; this handles an old AppImage. Yapshot moves
-# Open at login over when it starts.
+# The .deb and .rpm keep old command aliases. Replace older AppImages here.
+# Yapshot carries over Open at login on first launch.
 remove_old_names() {
   for old in shotate snapmark; do
     pkill -x "$old" >/dev/null 2>&1 || true

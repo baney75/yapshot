@@ -40,19 +40,18 @@ for kv in "YapshotCommit:$COMMIT" "YapshotChannel:$CHANNEL" "YapshotBuildDate:$(
 done
 # A stable local identity keeps the Screen Recording permission across rebuilds; ad-hoc is the fallback.
 if [ "${YAPSHOT_ADHOC:-}" != 1 ] && IDENT=$(scripts/signing-identity.sh 2>/dev/null); then
-  codesign --force --sign "${IDENT%%$'\t'*}" --keychain "${IDENT#*$'\t'}" --identifier com.baney.snapmark "$APP"
+  codesign --force --sign "${IDENT%%$'\t'*}" --keychain "${IDENT#*$'\t'}" --identifier com.baney.yapshot "$APP"
 else
   ADHOC_NOTE="note: signed ad-hoc, so macOS will ask for Screen Recording again after each update"
   echo "$ADHOC_NOTE" >&2
-  codesign --force --sign - --identifier com.baney.snapmark "$APP"
+  codesign --force --sign - --identifier com.baney.yapshot "$APP"
 fi
 codesign --verify "$APP"
 echo "built $APP ($VERSION, $(lipo -archs "$APP/Contents/MacOS/Yapshot"))"
 
 if [ "${1:-}" = "--install" ]; then
   DEST="$HOME/Applications/Yapshot.app"
-  # Yapshot was called Shotate, and Snapmark before that, and keeps its bundle ID, so its permission
-  # and settings carry over.
+  # Upgrades can start from either bundle ID.
   # Matches GUI app processes only; headless `--cli` helpers (such as `--cli mcp`) are not quit by
   # osascript and keep their mapped binary across a bundle swap.
   running() {
@@ -72,7 +71,9 @@ if [ "${1:-}" = "--install" ]; then
     ' < <(ps -ww -eo args=)
   }
   # Quit by bundle ID (lets open editors save) instead of killing anything with a matching name.
-  osascript -e 'tell application id "com.baney.snapmark" to quit' >/dev/null 2>&1 || true
+  for id in com.baney.yapshot com.baney.snapmark; do
+    osascript -e "if application id \"$id\" is running then tell application id \"$id\" to quit" >/dev/null 2>&1 || true
+  done
   for _ in $(seq 1 50); do running || break; sleep 0.2; done
   if running; then
     echo "Yapshot is still running; quit it from the menu bar and run this again." >&2
