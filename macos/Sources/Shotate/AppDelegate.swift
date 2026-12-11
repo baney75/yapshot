@@ -85,10 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count { open(URL(fileURLWithPath: args[i + 1])) }
         if args.contains("--capture") { capture(.area) }
-        if args.contains("--welcome") { showWelcome() }
+        let resumeSetup = WelcomeWindowController.shouldResume()
         // Only the first launch opens the welcome window. After that a missing permission shows in the
         // menu bar menu, and the welcome window opens when a capture needs it.
-        if !UserDefaults.standard.bool(forKey: "onboarded") { showWelcome() }
+        if resumeSetup || args.contains("--welcome") || !UserDefaults.standard.bool(forKey: "onboarded") { showWelcome() }
     }
 
     /// ⌘Q, logout and restarts: save what is open before quitting. A recording is stopped and its

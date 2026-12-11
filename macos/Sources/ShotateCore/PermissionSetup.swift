@@ -1,0 +1,31 @@
+/// A drop is only a request. Advance when macOS reports the grant, or on an explicit skip.
+public struct PermissionSetup: Equatable {
+    public enum Step: Int, CaseIterable {
+        case screen, accessibility, microphone
+    }
+
+    public private(set) var granted: Set<Step>
+    public private(set) var skipped: Set<Step> = []
+    public private(set) var approving: Step?
+    public var current: Step? {
+        Step.allCases.first { !granted.contains($0) && !skipped.contains($0) }
+    }
+
+    public init(granted: Set<Step>) { self.granted = granted }
+
+    public mutating func refresh(_ grants: Set<Step>) {
+        granted = grants
+        if approving != current { approving = nil }
+    }
+
+    public mutating func approve() { approving = current }
+    public mutating func cancel() { approving = nil }
+    public mutating func skip() {
+        guard let current, current != .screen, approving == nil else { return }
+        skipped.insert(current)
+    }
+
+    public func showDragIcon(settingsVisible: Bool) -> Bool {
+        settingsVisible && (approving == .screen || approving == .accessibility)
+    }
+}
