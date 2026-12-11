@@ -8,6 +8,11 @@ if args.count > 1, args[1] == "--cli" { AgentCLI.run(Array(args.dropFirst(2))) }
 // `Yapshot --selftest in.png out.png` draws one of every mark and writes the result (used by CI).
 if let i = args.firstIndex(of: "--selftest"), i + 2 < args.count {
     guard let image = Renderer.loadImage(at: URL(fileURLWithPath: args[i + 1])) else { exit(2) }
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    guard Picker.checkTopEdge(image: image) else {
+        FileHandle.standardError.write(Data("Picker top edge unavailable for selection\n".utf8))
+        exit(4)
+    }
     let doc = Document(image: image)
     let w = CGFloat(image.width), h = CGFloat(image.height)
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w * x, y: h * y) }
