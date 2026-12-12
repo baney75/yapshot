@@ -18,7 +18,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     let doc: Document
     var tool: Tool = .select {
         // A mark mid-drag belongs to the tool that started it; switching drops it.
-        didSet { commitText(); resetTextPress(); endPenHold(); draft = nil; selectedID = nil; window?.invalidateCursorRects(for: self) }
+        didSet { commitText(); resetPress(); endPenHold(); draft = nil; selectedID = nil; window?.invalidateCursorRects(for: self) }
     }
     var color: RGBA = RGBA.palette[0]
     var size: StrokeSize = .medium
@@ -30,6 +30,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var draft: Mark? { didSet { needsDisplay = true } }
     /// The selected mark while it is being moved or resized, before the change is committed.
     private var live: Mark? { didSet { needsDisplay = true } }
+    private var highlight: (stroke: Highlight, axis: Highlight.Axis?)?
+    // Mark IDs survive undo and redo. The editor alone needs the original direction for resizing.
+    private var highlightAxes: [UUID: Highlight.Axis] = [:]
     private var dragOrigin: CGPoint?
     private var dragHandle: Int?
     private var cropDraft: CGRect? { didSet { needsDisplay = true } }
@@ -67,8 +70,6 @@ final class CanvasView: NSView, NSTextViewDelegate {
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("Screenshot")
-        setAccessibilityHelp("Draw with the selected tool. Tools: V select, A arrow, R box, O ellipse, H highlight, "
-                             + "T text, B redact, N step, C crop. Delete removes the selected mark.")
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -323,6 +324,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
             selectedID = nil
             dragOrigin = p
             cropDraft = CGRect(origin: p, size: .zero)
+        case .highlight:
+            selectedID = nil
+            // Snapping either end to an image guide could collapse a line or turn it into an area.
+            let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint)
+            highlight = (stroke, nil)
         case .pen:
             selectedID = nil
             draft = Mark.stroke([p], pressures: e.subtype == .tabletPoint ? [CGFloat(e.pressure)] : [], color: color, size: size)
@@ -338,6 +344,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDragged(with e: NSEvent) {
+        if let stroke = highlight?.stroke {
+            // Hold the transform steady when the edge of the band crosses the image boundary.
+            let sweep = stroke.drag(to: imagePoint(e), shift: e.modifierFlags.contains(.shift))
+            highlight?.axis = sweep?.axis
+            draft = sweep?.mark
+            return
+        }
         defer { followDrag(e) }
         var p = imagePoint(e)
         if let i = dragHandle, let m = live {
@@ -442,6 +455,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
             frozenLayout = nil
             needsDisplay = true
             window?.invalidateCursorRects(for: self)
+        }
+        if let highlight {
+            self.highlight = nil
+            // Commit exactly the preview, even if Shift was released just before the mouse.
+            guard let mark = draft, let axis = highlight.axis else { return }
+            draft = nil
+            highlightAxes[mark.id] = axis
+            doc.add(mark)
+            selectedID = mark.id
+            changed()
+            return
         }
         if let m = live {
             live = nil
@@ -740,6 +764,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     func duplicateSelection() {
         guard let m = selectedMark else { return }
         let copy = m.duplicate(offset: 12 * pixelsPerPoint)
+        if let axis = highlightAxes[m.id] { highlightAxes[copy.id] = axis }
         doc.add(copy)
         selectedID = copy.id
         changed()
@@ -770,7 +795,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
         color = s.color
         size = s.size
         if let m = selectedMark {
-            doc.update(Renderer.rewrapped(m.styled(like: s), from: m, imageWidth: doc.image.width))
+            var styled = m.tool == .highlight ? resizedHighlight(m, to: s.size) : m.styled(like: s)
+            styled.color = s.color
+            doc.update(Renderer.rewrapped(styled, from: m, imageWidth: doc.image.width))
             changed()
         }
         return s
@@ -781,10 +808,16 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if var m = selectedMark { m.color = c; doc.update(m); changed() }
     }
 
+    private func resizedHighlight(_ m: Mark, to size: StrokeSize) -> Mark {
+        let axis = highlightAxes[m.id] ?? Highlight.Axis(rect: m.rect)
+        highlightAxes[m.id] = axis
+        return axis.resized(m, to: size)
+    }
+
     func applySizeToSelection(_ s: StrokeSize) {
         size = s
         guard let old = selectedMark else { return }
-        var m = old
+        var m = old.tool == .highlight ? resizedHighlight(old, to: s) : old
         m.size = s
         if m.tool == .text {
             // A preset replaces a hand-set size, and the wrap width scales with it.
@@ -795,11 +828,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
         changed()
     }
 
-    func undo() { commitText(); resetTextPress(); doc.undo(); selectedID = nil; changed() }
-    func redo() { commitText(); resetTextPress(); doc.redo(); selectedID = nil; changed() }
+    func undo() { commitText(); resetPress(); doc.undo(); selectedID = nil; changed() }
+    func redo() { commitText(); resetPress(); doc.redo(); selectedID = nil; changed() }
 
-    /// Forgets a Text-tool press in progress, so releasing it later does nothing.
-    private func resetTextPress() {
+    /// A tool change or undo cancels the unfinished gesture, including its eventual release.
+    private func resetPress() {
+        if highlight != nil {
+            highlight = nil
+            draft = nil
+            frozenLayout = nil
+            dragLimit = nil
+        }
         pressedLabel = nil
         textBox = nil
         live = nil
