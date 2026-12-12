@@ -133,6 +133,9 @@ final class ShotateCoreTests: XCTestCase {
                 doc.undo()
                 let visible = try XCTUnwrap(Renderer.flatten(doc))
                 XCTAssertNotEqual(try XCTUnwrap(visible.dataProvider?.data) as Data, bytes)
+                let mx = Int(-doc.canvas.minX) + 165, my = Int(-doc.canvas.minY) + 90
+                XCTAssertNotEqual(pixel(visible, mx, my).0, pixel(out, mx, my).0,
+                                  "Undo must restore the sampled border as well as the original image")
                 doc.redo()
                 XCTAssertEqual(try XCTUnwrap(Renderer.flatten(doc)?.dataProvider?.data) as Data, bytes)
                 return bytes
