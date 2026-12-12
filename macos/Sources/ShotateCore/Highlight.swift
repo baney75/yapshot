@@ -37,11 +37,19 @@ public struct Highlight {
         return CGPoint(x: snap(p.x, bounds.minX, bounds.maxX), y: snap(p.y, bounds.minY, bounds.maxY))
     }
 
-    public func drag(to point: CGPoint, shift: Bool) -> (mark: Mark, axis: Axis)? {
+    /// Use the pointer positions before the image transform when the editor supplies them.
+    public func drag(to point: CGPoint, shift: Bool,
+                     viewPoints: (start: CGPoint, end: CGPoint)? = nil) -> (mark: Mark, axis: Axis)? {
         let p = Self.aligned(point, in: bounds)
         let a = seed.start
+        let (start, end) = viewPoints ?? (a, p)
+        let threshold: CGFloat = viewPoints == nil ? 3 * pixelsPerPoint : 3
+        let x = end.x - start.x, y = shift ? 0 : end.y - start.y
+        // Subtraction at a nonzero origin can put an exact three-point drag just over the limit.
+        let xError = x == 0 ? 0 : max(start.x.ulp, end.x.ulp)
+        let yError = y == 0 ? 0 : max(start.y.ulp, end.y.ulp)
+        guard hypot(x, y) - threshold > xError + yError + 2 * threshold.ulp else { return nil }
         let dx = abs(p.x - a.x), dy = abs(p.y - a.y)
-        guard (shift ? dx : hypot(dx, dy)) > 3 * pixelsPerPoint else { return nil }
         var m = seed
         let jitter = 4 * pixelsPerPoint
         let horizontal = shift || (dx > dy && dy <= jitter)

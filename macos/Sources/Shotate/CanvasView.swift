@@ -30,7 +30,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var draft: Mark? { didSet { needsDisplay = true } }
     /// The selected mark while it is being moved or resized, before the change is committed.
     private var live: Mark? { didSet { needsDisplay = true } }
-    private var highlight: (stroke: Highlight, axis: Highlight.Axis?)?
+    private var highlight: (stroke: Highlight, start: CGPoint, axis: Highlight.Axis?)?
     private var highlights = Highlight.Anchors()
     private var dragOrigin: CGPoint?
     private var dragHandle: Int?
@@ -327,7 +327,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             selectedID = nil
             // Snapping either end to an image guide could collapse a line or turn it into an area.
             let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint, bounds: doc.bounds)
-            highlight = (stroke, nil)
+            highlight = (stroke, e.locationInWindow, nil)
         case .pen:
             selectedID = nil
             draft = Mark.stroke([p], pressures: e.subtype == .tabletPoint ? [CGFloat(e.pressure)] : [], color: color, size: size)
@@ -343,9 +343,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDragged(with e: NSEvent) {
-        if let stroke = highlight?.stroke {
+        if let gesture = highlight {
             // Hold the transform steady when the edge of the band crosses the image boundary.
-            let sweep = stroke.drag(to: imagePoint(e), shift: e.modifierFlags.contains(.shift))
+            let sweep = gesture.stroke.drag(to: imagePoint(e), shift: e.modifierFlags.contains(.shift),
+                                            viewPoints: (gesture.start, e.locationInWindow))
             highlight?.axis = sweep?.axis
             draft = sweep?.mark
             return
