@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var returnTo: NSRunningApplication?
     private var statusItem: NSStatusItem?
     private var hotkeys = Hotkeys()
+    private var recordingShortcut = false
     private var settingsWindow: SettingsWindowController?
     private var welcomeWindow: WelcomeWindowController?
     private var voiceNotesWindow: VoiceNotesWindowController?
@@ -58,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = MainMenu.build(target: self)
         // While a shortcut is being recorded, global shortcuts step aside so the keys reach the recorder.
         ShortcutRecorder.onRecordingChange = { [weak self] recording in
+            self?.recordingShortcut = recording
             if recording { self?.hotkeys.removeAll() } else { self?.applySettings(save: false) }
         }
         // Quality and stereo picked in the Voice Notes window are saved in the config file.
@@ -294,7 +296,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Alerts.show("Yapshot couldn't save its settings", error: error)
             }
         }
+        bindShortcuts()
+        if settings.showMenuBarIcon { installStatusItem() } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
+    private func bindShortcuts() {
         hotkeys.removeAll()
+        guard !recordingShortcut else { return }
+        let reviewing = editors.contains { $0.isReviewing }
         let actions: [String: () -> Void] = [
             "captureRedact": { [weak self] in self?.captureRedact() },
             "captureArea": { [weak self] in self?.capture(.area) },
@@ -317,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var mine: [Shortcut: String] = [:]
         for name in Settings.actions {
             guard let keys = settings.shortcuts[name], let s = Shortcut(keys), let action = actions[name] else { continue }
+            guard RedactionReview.allowsGlobal(s, reviewing: reviewing) else { continue }
             // Recording shortcuts stay free for other apps where Yapshot can't record.
             if Settings.recordActions.contains(name), !canRecord { continue }
             let changed = lastShortcuts[name] != keys
@@ -333,6 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastShortcuts = settings.shortcuts
         for (keys, command) in settings.commandHotkeys.sorted(by: { $0.key < $1.key }) {
             guard let s = Shortcut(keys) else { NSLog("Yapshot: bad shortcut %@", keys); continue }
+            guard RedactionReview.allowsGlobal(s, reviewing: reviewing) else { continue }
             let changed = lastCommands[keys] != command
             if let other = mine[s] {
                 if changed { clashes.append("\(s.displayString) is set for both \(other) and the command “\(command)”") }
@@ -351,10 +365,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !clashes.isEmpty {
             Alerts.show("Two Yapshot shortcuts use the same keys",
                         clashes.joined(separator: ".\n") + ". Only the first works. Change one in Yapshot Settings.")
-        }
-        if settings.showMenuBarIcon { installStatusItem() } else if let item = statusItem {
-            NSStatusBar.system.removeStatusItem(item)
-            statusItem = nil
         }
     }
 
@@ -382,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 capturing = false
                 return Alerts.show("Capture & Redact requires macOS 14 or later", "Nothing was captured.")
             }
-            NativeCapture.run(.area) { [weak self] result in
+            return NativeCapture.run(.area) { [weak self] result in
                 guard let self else { return }
                 self.capturing = false
                 switch result {
@@ -393,7 +403,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               ownsFile: false, review: true)
                 }
             }
-            return
         }
         Capture.run(mode) { [weak self] shot in
             guard let self else { return }
@@ -538,10 +547,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                             settings: settings, review: review)
         editor.onClose = { [weak self] e in
             self?.editors.removeAll { $0 === e }
+            if review { self?.bindShortcuts() }
             // Let the window finish closing before checking what else is still open.
             DispatchQueue.main.async { self?.returnFocusIfDone() }
         }
         editors.append(editor)
+        if review { bindShortcuts() }
         editor.present()
     }
 

@@ -408,23 +408,23 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             switch result {
             case .blocked: return
             case .copied: window.close()
-            case let .saved(url, png): retryCopy(url, png)
+            case .saved: retryCopy(result)
             }
         } catch {
             Alerts.show("Couldn't save the redacted image. Your edits are still open.", error: error, in: window)
         }
     }
 
-    private func retryCopy(_ url: URL, _ png: Data) {
-        guard let window else { return }
+    private func retryCopy(_ result: RedactionReview.Result) {
+        guard let window, case let .saved(url, _) = result else { return }
         let alert = NSAlert()
         alert.messageText = "Saved, but couldn't copy"
         alert.informativeText = "The redacted image is at \(url.path)."
         alert.addButton(withTitle: "Retry Copy")
         alert.addButton(withTitle: "Close")
         alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn, !Output.copy(png: png, fileURL: url) {
-                self?.retryCopy(url, png)
+            if response == .alertFirstButtonReturn, !result.retryCopy(Output.copy(png:fileURL:)) {
+                self?.retryCopy(result)
             } else { self?.window?.close() }
         }
     }

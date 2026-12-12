@@ -3,7 +3,20 @@ import CoreGraphics
 
 /// A single unsaved capture. Only the explicit confirmation can cross the output boundary.
 public final class RedactionReview {
-    public enum Result { case blocked, copied, saved(URL, Data) }
+    public enum Result {
+        case blocked, copied, saved(URL, Data)
+
+        public func retryCopy(_ copy: (Data, URL) -> Bool) -> Bool {
+            guard case let .saved(url, png) = self else { return false }
+            return copy(png, url)
+        }
+    }
+
+    /// Carbon hotkeys consume the key before the editor gets it.
+    public static func allowsGlobal(_ key: Shortcut, reviewing: Bool) -> Bool {
+        !reviewing || key.key != "return" || key.modifiers != [.cmd]
+    }
+
     public private(set) var closed = false
 
     public init() {}

@@ -91,11 +91,29 @@ final class RedactionReviewTests: XCTestCase {
         XCTAssertEqual(copies, 0)
         XCTAssertTrue(review.canConfirm(d))
         let next = url.appendingPathExtension("2")
-        guard case let .saved(saved, png) = try attempt(next) else { return XCTFail() }
+        let result = try attempt(next)
+        guard case let .saved(saved, png) = result else { return XCTFail() }
         XCTAssertEqual(saved, next)
         XCTAssertEqual(files[next], png)
+        for success in [false, true] {
+            XCTAssertEqual(result.retryCopy { bytes, location in
+                XCTAssertEqual(bytes, png)
+                XCTAssertEqual(location, saved)
+                copies += 1
+                return success
+            }, success)
+        }
+        XCTAssertEqual(files.count, 2)
         guard case .blocked = try attempt(next) else { return XCTFail() }
-        XCTAssertEqual(copies, 1)
+        XCTAssertEqual(copies, 3)
+    }
+
+    func testConfirmationTemporarilyReservesBothAppAndCommandHotkeys() throws {
+        let keys = try ["return+command", "cmd+shift+return", "cmd+shift+s"].map { try XCTUnwrap(Shortcut($0)) }
+        for reviewing in [false, true, true, false] {
+            let allowed = keys.filter { RedactionReview.allowsGlobal($0, reviewing: reviewing) }
+            XCTAssertEqual(allowed, reviewing ? Array(keys.dropFirst()) : keys)
+        }
     }
 
     func testReviewIsOptInAndBypassesTheFileBackedRoute() throws {
@@ -108,10 +126,13 @@ final class RedactionReviewTests: XCTestCase {
         let app = try String(contentsOf: dir.appendingPathComponent("AppDelegate.swift"))
         let route = try XCTUnwrap(app.components(separatedBy: "if redactFirst {").last?
             .components(separatedBy: "        Capture.run(mode)").first)
-        XCTAssertTrue(route.contains("NativeCapture.run(.area)") && route.contains("review: true"))
+        XCTAssertTrue(route.contains("return NativeCapture.run(.area)") && route.contains("review: true"))
         XCTAssertFalse(route.contains("Output."))
         let editor = try String(contentsOf: dir.appendingPathComponent("EditorWindow.swift"))
-        XCTAssertTrue(editor.contains("guard review == nil else { return nil }"))
+        for method in ["saveCopy()", "saveEdits() -> URL?", "trashCapture()"] {
+            let body = try XCTUnwrap(editor.components(separatedBy: "func \(method) {").dropFirst().first)
+            XCTAssertTrue(body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("guard review == nil else"), method)
+        }
         XCTAssertTrue(editor.contains("select(tool: review ? .redact : .select)"))
         XCTAssertTrue(editor.contains("try png.write(to: url, options: options)"))
     }
