@@ -163,6 +163,61 @@ extension ShotateCoreTests {
         XCTAssertEqual(doc.canvas, doc.bounds)
     }
 
+    func testMovingAFractionalShortLinePreservesItsDirection() throws {
+        let h = Highlight(start: CGPoint(x: 12.75, y: 40), color: RGBA.palette[1], size: .medium,
+                          dpi: 72, pixelsPerPoint: 1.1, bounds: .infinite)
+        let line = try XCTUnwrap(h.drag(to: CGPoint(x: 17.15, y: 40), shift: false))
+        let moved = line.mark.offset(by: CGVector(dx: 1.1, dy: 0))
+        let large = line.axis.moved(to: moved).resized(moved, to: .thick, within: .infinite)
+        XCTAssertEqual(large.rect.width, moved.rect.width)
+        XCTAssertEqual(large.rect.height, 28)
+    }
+
+    func testMovedLineKeepsItsAnchorThroughStyleChangesAndHistory() throws {
+        let doc = Document(image: solidImage(200, 80, gray: 1))
+        let h = Highlight(start: CGPoint(x: 20, y: 1), color: RGBA.palette[1], size: .thin,
+                          dpi: 72, pixelsPerPoint: 1, bounds: doc.bounds)
+        let line = try XCTUnwrap(h.drag(to: CGPoint(x: 160, y: 1), shift: false))
+        var anchors = Highlight.Anchors()
+        anchors.active[line.mark.id] = line.axis
+        doc.add(line.mark)
+        anchors.changed(doc)
+        let moved = line.mark.offset(by: CGVector(dx: 0, dy: 8))
+        doc.update(moved)
+        anchors.changed(doc, moved: moved)
+        func resize(_ size: StrokeSize) throws {
+            let axis = try XCTUnwrap(anchors.active[line.mark.id])
+            doc.update(axis.resized(doc.marks[0], to: size, within: doc.bounds))
+            anchors.changed(doc)
+        }
+        try resize(.thick)
+        XCTAssertEqual(doc.marks[0].rect, CGRect(x: 20, y: 0, width: 140, height: 28))
+        try resize(.thin)
+        XCTAssertEqual(doc.marks[0], moved)
+        for _ in 0..<3 { doc.undo(); anchors.restore(doc, undo: true) }
+        XCTAssertEqual(doc.marks[0], line.mark)
+        for _ in 0..<2 { doc.redo(); anchors.restore(doc, undo: false) }
+        try resize(.thin)
+        XCTAssertEqual(doc.marks[0], moved)
+        for _ in 0..<3 { doc.undo(); anchors.restore(doc, undo: true) }
+        try resize(.thick)
+        try resize(.thin)
+        XCTAssertEqual(doc.marks[0], line.mark)
+    }
+
+    func testAreaUsesTheLongSideAfterDraggingItsHandle() throws {
+        let area = try XCTUnwrap(highlighter().drag(to: CGPoint(x: 270, y: 132), shift: false))
+        var mark = area.mark.moving(handle: 1, to: CGPoint(x: 180, y: 220))
+        XCTAssertEqual(mark.rect, CGRect(x: 150, y: 100, width: 30, height: 120))
+        for (size, width) in [(StrokeSize.thick, 42.0), (.thin, 18.0), (.medium, 30.0)] {
+            mark = area.axis.resized(mark, to: size, within: .infinite)
+            XCTAssertEqual(mark.rect, CGRect(x: 165 - width / 2, y: 100, width: width, height: 120))
+        }
+        let square = area.mark.moving(handle: 1, to: CGPoint(x: 190, y: 140))
+        let larger = area.axis.resized(square, to: .thick, within: .infinite)
+        XCTAssertEqual(larger.rect, CGRect(x: 150, y: 92, width: 40, height: 56))
+    }
+
     func testHighlightAreaAtTheEdgeOnlyChangesTheRequestedPixels() throws {
         let doc = Document(image: solidImage(100, 80, gray: 1))
         let h = Highlight(start: .zero, color: RGBA.palette[1], size: .medium,
@@ -171,12 +226,34 @@ extension ShotateCoreTests {
         XCTAssertEqual(Renderer.extent(of: area.mark, imageWidth: 100), area.mark.rect)
         doc.add(Mark(tool: .redact, color: RGBA.palette[0], start: .zero, end: CGPoint(x: 20, y: 12)))
         doc.add(area.mark)
-        let im = try exportedHighlight(doc)
-        XCTAssertEqual(im.width, 100)
-        XCTAssertEqual(im.height, 80)
-        XCTAssertLessThan(pixel(im, 0, 0).2, 60)
-        XCTAssertLessThan(pixel(im, 42, 0).2, 240)
-        XCTAssertEqual(pixel(im, 78, 0).2, 255)
+        func verify(_ height: CGFloat) throws {
+            XCTAssertEqual(doc.marks.last?.rect, CGRect(x: 0, y: 0, width: 70, height: height))
+            let im = try exportedHighlight(doc)
+            XCTAssertEqual(im.width, 100)
+            XCTAssertEqual(im.height, 80)
+            let other = Document(image: solidImage(100, 80, gray: 0))
+            doc.marks.forEach(other.add)
+            let mask = pixel(im, 0, 0), dark = pixel(try exportedHighlight(other), 0, 0)
+            XCTAssertEqual([mask.0, mask.1, mask.2], [dark.0, dark.1, dark.2])
+            XCTAssertLessThan(mask.2, 60)
+            XCTAssertLessThan(pixel(im, 42, 0).2, 240)
+            XCTAssertLessThan(pixel(im, 42, Int(height) - 1).2, 240)
+            XCTAssertEqual(pixel(im, 42, Int(height)).2, 255)
+            XCTAssertEqual(pixel(im, 78, 0).2, 255)
+        }
+        try verify(40)
+        doc.update(area.axis.resized(area.mark, to: .thick, within: doc.bounds))
+        try verify(56)
+        doc.undo()
+        try verify(40)
+        doc.redo()
+        try verify(56)
+        doc.update(area.axis.resized(doc.marks[1], to: .medium, within: doc.bounds))
+        try verify(40)
+        doc.undo()
+        try verify(56)
+        doc.redo()
+        try verify(40)
         var box = area.mark
         box.tool = .box
         let w = box.size.width(forImageWidth: 100)
