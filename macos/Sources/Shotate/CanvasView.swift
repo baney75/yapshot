@@ -31,8 +31,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// The selected mark while it is being moved or resized, before the change is committed.
     private var live: Mark? { didSet { needsDisplay = true } }
     private var highlight: (stroke: Highlight, axis: Highlight.Axis?)?
-    // Mark IDs survive undo and redo. The editor alone needs the original direction for resizing.
-    private var highlightAxes: [UUID: Highlight.Axis] = [:]
+    private var highlights = Highlight.Anchors()
     private var dragOrigin: CGPoint?
     private var dragHandle: Int?
     private var cropDraft: CGRect? { didSet { needsDisplay = true } }
@@ -327,7 +326,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case .highlight:
             selectedID = nil
             // Snapping either end to an image guide could collapse a line or turn it into an area.
-            let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint)
+            let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint, bounds: doc.bounds)
             highlight = (stroke, nil)
         case .pen:
             selectedID = nil
@@ -461,7 +460,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             // Commit exactly the preview, even if Shift was released just before the mouse.
             guard let mark = draft, let axis = highlight.axis else { return }
             draft = nil
-            highlightAxes[mark.id] = axis
+            highlights.active[mark.id] = axis
             doc.add(mark)
             selectedID = mark.id
             changed()
@@ -470,7 +469,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if let m = live {
             live = nil
             doc.update(m)
-            changed()
+            changed(moved: m, reshaped: dragHandle != nil)
             if tool == .select { NSCursor.openHand.set() }
             return
         }
@@ -764,7 +763,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     func duplicateSelection() {
         guard let m = selectedMark else { return }
         let copy = m.duplicate(offset: 12 * pixelsPerPoint)
-        if let axis = highlightAxes[m.id] { highlightAxes[copy.id] = axis }
+        if let axis = highlights.active[m.id] { highlights.active[copy.id] = axis.moved(to: copy) }
         doc.add(copy)
         selectedID = copy.id
         changed()
@@ -779,8 +778,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// Arrow keys: 1 point, or 10 with Shift.
     func nudgeSelection(dx: CGFloat, dy: CGFloat) {
         guard let m = selectedMark else { return }
-        doc.update(m.offset(by: CGVector(dx: dx * pixelsPerPoint, dy: dy * pixelsPerPoint)))
-        changed()
+        let moved = m.offset(by: CGVector(dx: dx * pixelsPerPoint, dy: dy * pixelsPerPoint))
+        doc.update(moved)
+        changed(moved: moved)
     }
 
     /// The style ⌥⌘C copied, which ⌥⌘V puts on the selection and on new marks.
@@ -809,9 +809,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     private func resizedHighlight(_ m: Mark, to size: StrokeSize) -> Mark {
-        let axis = highlightAxes[m.id] ?? Highlight.Axis(rect: m.rect)
-        highlightAxes[m.id] = axis
-        return axis.resized(m, to: size)
+        let axis = highlights.active[m.id] ?? Highlight.Axis(m)
+        highlights.active[m.id] = axis
+        return axis.resized(m, to: size, within: doc.bounds)
     }
 
     func applySizeToSelection(_ s: StrokeSize) {
@@ -828,8 +828,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         changed()
     }
 
-    func undo() { commitText(); resetPress(); doc.undo(); selectedID = nil; changed() }
-    func redo() { commitText(); resetPress(); doc.redo(); selectedID = nil; changed() }
+    func undo() { commitText(); resetPress(); doc.undo(); highlights.restore(doc, undo: true); selectedID = nil; changed() }
+    func redo() { commitText(); resetPress(); doc.redo(); highlights.restore(doc, undo: false); selectedID = nil; changed() }
 
     /// A tool change or undo cancels the unfinished gesture, including its eventual release.
     private func resetPress() {
@@ -845,7 +845,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         dragOrigin = nil
     }
 
-    private func changed() {
+    private func changed(moved: Mark? = nil, reshaped: Bool = false) {
+        highlights.changed(doc, moved: moved, reshaped: reshaped)
         needsDisplay = true
         let n = doc.marks.count
         setAccessibilityLabel(n == 0 ? "Screenshot" : "Screenshot with \(n) annotation\(n == 1 ? "" : "s")")

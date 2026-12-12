@@ -227,6 +227,7 @@ public enum Renderer {
         case .arrow:
             let r = m.curveBounds.insetBy(dx: -max(w * 4.5, 10), dy: -max(w * 4.5, 10))
             return arrowLabel(of: m, imageWidth: imageWidth).map { r.union(extent(of: $0, imageWidth: imageWidth)) } ?? r
+        case .highlight: return m.rect  // A fill has no stroke outside its rectangle.
         case .pen: return m.rect.insetBy(dx: -w * 1.5, dy: -w * 1.5)
         default: return m.rect.insetBy(dx: -w, dy: -w)
         }
