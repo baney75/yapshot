@@ -163,6 +163,36 @@ extension ShotateCoreTests {
         XCTAssertEqual(doc.canvas, doc.bounds)
     }
 
+    func testSizeChangesKeepAnOutsideMoveEvenWhenThinFitsInside() throws {
+        let doc = Document(image: solidImage(200, 80, gray: 1))
+        let h = Highlight(start: CGPoint(x: 20, y: 8), color: RGBA.palette[1], size: .medium,
+                          dpi: 72, pixelsPerPoint: 1, bounds: doc.bounds)
+        let line = try XCTUnwrap(h.drag(to: CGPoint(x: 160, y: 8), shift: false))
+        let moved = line.mark.offset(by: CGVector(dx: 0, dy: -2))
+        let axis = line.axis.moved(to: moved)
+        let thin = axis.resized(moved, to: .thin, within: doc.bounds)
+        XCTAssertEqual(thin.rect.minY, 2)
+        let restored = axis.resized(thin, to: .medium, within: doc.bounds)
+        XCTAssertEqual(restored, moved)
+        doc.add(restored)
+        XCTAssertLessThan(doc.canvas.minY, 0)
+    }
+
+    func testFractionalScaleRoundsOnlyTransformNoiseAtTheBoundary() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 5000, height: 4000)
+        let top: CGFloat = 440 * (1 / CGFloat(0.11))
+        XCTAssertGreaterThan(top, bounds.maxY)
+        func band(_ y: CGFloat, _ x: CGFloat) throws -> Mark {
+            let h = Highlight(start: CGPoint(x: 500, y: y), color: RGBA.palette[1], size: .medium,
+                              dpi: 72, pixelsPerPoint: 1 / 0.11, bounds: bounds)
+            return try XCTUnwrap(h.drag(to: CGPoint(x: x, y: y), shift: false)).mark
+        }
+        let fitted = try band(top, bounds.maxX.nextUp)
+        XCTAssertEqual(fitted.rect.maxX, bounds.maxX)
+        XCTAssertEqual(fitted.rect.maxY, bounds.maxY)
+        XCTAssertGreaterThan(try band(top + 0.01, 4200).rect.maxY, bounds.maxY)
+    }
+
     func testMovingAFractionalShortLinePreservesItsDirection() throws {
         let h = Highlight(start: CGPoint(x: 12.75, y: 40), color: RGBA.palette[1], size: .medium,
                           dpi: 72, pixelsPerPoint: 1.1, bounds: .infinite)
