@@ -441,3 +441,28 @@ describe("tool keys", () => {
     expect([named.pen, named.box]).toEqual(["p", "r"]);
   });
 });
+
+vi.mock("../api", () => ({ api: { saveDialog: vi.fn(), copyText: vi.fn(), closeWindow: vi.fn() } }));
+import { Editor } from "../editor";
+import { api } from "../api";
+
+it("waits for a redaction drag before saving, copying a path or exporting a PNG", async () => {
+  const mask = mark("redact", red, { x: 0, y: 16 }, { x: 18, y: 40 });
+  for (const move of [false, true]) {
+    const editor: Editor = Object.assign(Object.create(Editor.prototype), {
+      file: "sample.png", doc: new Doc(64, 48, measure), savedRevision: 0,
+      draft: move ? null : mask, live: move ? mask : null,
+      commitText: vi.fn(), toast: vi.fn(), png: vi.fn(),
+    });
+    expect(await editor.saveEdits()).toBeNull();
+    await editor.finish(true, false);
+    await editor.finish(false, true);
+    await editor.saveCopy();
+    expect(editor.png).not.toHaveBeenCalled();
+    expect(api.saveDialog).not.toHaveBeenCalled();
+    expect(api.copyText).not.toHaveBeenCalled();
+    expect(api.closeWindow).not.toHaveBeenCalled();
+    editor.live = editor.draft = null;
+    expect(await editor.saveEdits()).toBe("sample.png");
+  }
+});

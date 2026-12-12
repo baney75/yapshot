@@ -29,7 +29,7 @@ export async function startEditor(root: HTMLElement, file: string, owns: boolean
   new Editor(root, file, owns, doc, image, border, keys);
 }
 
-class Editor {
+export class Editor {
   tool: Tool = "select";
   colorIndex = 0;
   size: StrokeSize = 2;
@@ -299,7 +299,7 @@ class Editor {
   bind() {
     const c = this.canvas;
     c.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || this.finishing) return;
       // Stops the browser's mousedown focus change, which would steal focus from a new text label.
       e.preventDefault();
       c.setPointerCapture(e.pointerId);
@@ -864,6 +864,12 @@ class Editor {
 
   // MARK: Output
 
+  private redactionPending() {
+    if (this.draft?.tool !== "redact" && this.live?.tool !== "redact") return false;
+    this.toast("Finish dragging the redaction before saving or copying.");
+    return true;
+  }
+
   async png(): Promise<Uint8Array> {
     const blob = await flatten(this.image, this.doc, this.border).convertToBlob({ type: "image/png" });
     return new Uint8Array(await blob.arrayBuffer());
@@ -871,6 +877,7 @@ class Editor {
 
   /** Saves changes made since the last save and returns the file that now holds the image. */
   async saveEdits(): Promise<string | null> {
+    if (this.redactionPending()) return null;
     this.commitText();
     if (this.doc.revision === this.savedRevision) return this.savedCopy ?? this.file;
     const revision = this.doc.revision;
@@ -905,9 +912,10 @@ class Editor {
   }
 
   async saveCopy() {
+    if (this.redactionPending()) return;
     const name = this.file.split(/[\\/]/).pop() ?? "Yapshot.png";
     const target = await api.saveDialog(name.replace(/\.\w+$/, "") + ".png");
-    if (!target) return;
+    if (!target || this.redactionPending()) return;
     try { await api.savePng(target, await this.png()); this.toast(`Saved ${target}`); }
     catch (err) { this.toast(`Yapshot couldn't save ${target}: ${err}`); }
   }
