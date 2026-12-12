@@ -313,13 +313,12 @@ public final class Document {
         (borderColor, edgeStrips, cornerColors) = Document.edges(of: image, pixelsPerPoint: self.dpi / 72)
     }
 
-    /// The image plus every mark that reaches past it, with a margin so nothing touches the edge.
-    /// Equal to `bounds` while every mark stays inside the image.
+    /// The image plus marks that reach past it, with a margin. Redactions only cover existing content.
     public var canvas: CGRect { canvas(including: marks) }
 
     public func canvas(including marks: [Mark]) -> CGRect {
         var r = bounds
-        for m in marks {
+        for m in marks where m.tool != .redact {
             let e = Renderer.extent(of: m, imageWidth: image.width)
             if !bounds.contains(e) {
                 let pad = max(12, m.size.width(forImageWidth: image.width) * 2.5)

@@ -250,10 +250,9 @@ public enum Renderer {
             ctx.setFillColor(m.color.with(alpha: 0.38).cgColor)
             ctx.fill(m.rect)
         case .redact:
-            // A solid bar: pixelation and blur can sometimes be reversed; this cannot.
+            // Rounded corners and antialiased edges would leave some source pixels visible.
             ctx.setFillColor(CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1))
-            ctx.addPath(CGPath(roundedRect: m.rect, cornerWidth: w, cornerHeight: w, transform: nil))
-            ctx.fillPath()
+            ctx.fill(m.rect.integral)
         case .arrow:
             drawArrow(m, width: w, in: ctx)
             if let label = arrowLabel(of: m, imageWidth: imageWidth) {

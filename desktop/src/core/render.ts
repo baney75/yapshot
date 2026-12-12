@@ -1,7 +1,7 @@
 // Draws marks with the 2D canvas. Used both for the live editor and the exported PNG, so what you
 // see is exactly what gets copied. Mirrors the macOS renderer.
 import {
-  LINE_HEIGHT, PAD_X, PAD_Y, type Doc, type Mark, type RGBA, type Rect, arrowLabel, control, css, fontSize, parameterAt,
+  LINE_HEIGHT, PAD_X, PAD_Y, type Doc, type Mark, type RGBA, type Rect, arrowLabel, control, css, fontSize, integral, parameterAt,
   markFontSize, markRect, penWidth, pointAt, removeThinRuns, rgba, strokeWidth, textLines, textOrStepRect,
 } from "./model";
 
@@ -50,12 +50,13 @@ export function drawMark(ctx: Ctx, m: Mark, imageWidth: number) {
       ctx.fillStyle = css(m.color, 0.38);
       ctx.fillRect(r.x, r.y, r.w, r.h);
       break;
-    case "redact":
-      // A solid bar: pixelation and blur can sometimes be reversed; this cannot.
+    case "redact": {
+      // Rounded corners and antialiased edges would leave some source pixels visible.
+      const mask = integral(r);
       ctx.fillStyle = "rgb(28,28,31)";
-      roundRect(ctx, r, w);
-      ctx.fill();
+      ctx.fillRect(mask.x, mask.y, mask.w, mask.h);
       break;
+    }
     case "arrow": {
       const a = m.start, b = m.end;
       const head = Math.max(w * 4.5, 10);
