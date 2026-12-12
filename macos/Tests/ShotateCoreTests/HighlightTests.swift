@@ -8,6 +8,29 @@ extension ShotateCoreTests {
         Highlight(start: CGPoint(x: 150, y: 100), color: RGBA.palette[1], size: size, dpi: dpi, pixelsPerPoint: scale, bounds: CGRect(x: 0, y: 0, width: 600, height: 400))
     }
 
+    func testFractionalSweepThresholdIncludesExactlyThreeViewPoints() {
+        for scale: CGFloat in [1.1, 0.7, 1.333] {
+            let h = highlighter(scale: scale)
+            for sign: CGFloat in [-1, 1] {
+                for shift in [false, true] {
+                    let y: CGFloat = shift ? 180 : 100
+                    XCTAssertNil(h.drag(to: CGPoint(x: 150 + sign * 3 * scale, y: y), shift: shift))
+                    XCTAssertNotNil(h.drag(to: CGPoint(x: 150 + sign * 3.005 * scale, y: y), shift: shift))
+                }
+                let diagonal = CGPoint(x: 150 + sign * 2.5 * scale, y: 100 + 2.5 * scale)
+                XCTAssertNotNil(h.drag(to: diagonal, shift: false))
+                XCTAssertNil(h.drag(to: diagonal, shift: true))
+                XCTAssertNil(h.drag(to: CGPoint(x: 150 + sign * 1.8 * scale, y: 100 + 2.4 * scale), shift: false))
+
+                let a = CGPoint(x: 12.75, y: 300.3)
+                let vertical = Highlight(start: a, color: RGBA.palette[1], size: .medium, dpi: 72,
+                                         pixelsPerPoint: scale, bounds: .infinite)
+                XCTAssertNil(vertical.drag(to: CGPoint(x: a.x, y: a.y + sign * 3 * scale), shift: false))
+                XCTAssertNotNil(vertical.drag(to: CGPoint(x: a.x, y: a.y + sign * 3.005 * scale), shift: false))
+            }
+        }
+    }
+
     func testSweepThresholdAndShiftLockUseViewPoints() throws {
         for scale: CGFloat in [0.5, 1, 2, 4] {
             let h = highlighter(scale: scale)
