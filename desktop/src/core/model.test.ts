@@ -1,12 +1,29 @@
 import { Doc, Geometry, LINE_HEIGHT, PALETTE, Snap, mark, markHandles, handles, moveHandle, moveMarkHandle, duplicate, markRect, markFontSize, offset, resizeText, rewrapped, styled, textLines, textOrStepRect } from "./model";
 import { resolveToolKeys, shortcutLabel } from "./settings";
 import { TOOLS, inkShape, penWidth, stroke, arrowLabel, calloutAnchor, curveBounds, endNear, midpoint, parameterAt, pinned, pointAt, removeThinRuns } from "./model";
-import { cornerColors, edgeStrips } from "./render";
+import { cornerColors, drawMark, edgeStrips } from "./render";
 
 const measure = (text: string, size: number) => text.length * size * 0.6;
 const red = PALETTE[0].color;
 
 describe("document", () => {
+  it("redacts every touched pixel on a backward drag at fractional zoom", () => {
+    const fills: number[][] = [];
+    const ctx = {
+      save() {}, restore() {}, beginPath() {}, roundRect() {}, fill() {},
+      fillRect(...args: number[]) { fills.push(args); },
+    };
+    drawMark(ctx as unknown as CanvasRenderingContext2D,
+      mark("redact", red, { x: 23.25, y: 20.25 }, { x: 8.75, y: 9.75 }), 32);
+    expect(fills).toEqual([[8, 9, 16, 12]]);
+  });
+
+  it("keeps the capture size when redacting to the edge", () => {
+    const doc = new Doc(64, 48, measure);
+    doc.add(mark("redact", red, { x: 32, y: 24 }, { x: 65, y: 49 }));
+    expect(doc.canvas).toEqual(doc.bounds);
+  });
+
   it("undo and redo restore marks and crop", () => {
     const doc = new Doc(400, 300, measure);
     doc.add(mark("box", red, { x: 0, y: 0 }, { x: 50, y: 50 }));

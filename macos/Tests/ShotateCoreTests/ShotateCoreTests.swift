@@ -83,6 +83,36 @@ final class ShotateCoreTests: XCTestCase {
         XCTAssertNil(doc.crop)
     }
 
+    func testRedactionCoversEveryTouchedPixelInTheSavedPNG() throws {
+        // A backwards drag at fractional zoom touches x=8...23 and y=9...20.
+        let doc = Document(image: solidImage(32, 32, gray: 1))
+        doc.add(Mark(tool: .redact, color: RGBA.palette[0], size: .thick,
+                     start: CGPoint(x: 23.25, y: 20.25), end: CGPoint(x: 8.75, y: 9.75)))
+        doc.setCrop(CGRect(x: 4, y: 4, width: 24, height: 24))
+        let image = try XCTUnwrap(Renderer.flatten(doc))
+        let png = try XCTUnwrap(Renderer.pngData(image))
+        let saved = try XCTUnwrap(Renderer.loadDocument(data: png)).image
+        let solid = pixel(saved, 12, 12)
+        XCTAssertLessThan(solid.0, 40)
+        var exposed = 0
+        for y in 5...16 {
+            for x in 4...19 where pixel(saved, x, y) != solid { exposed += 1 }
+        }
+        XCTAssertEqual(exposed, 0, "edges and corners must be as opaque as the center")
+        XCTAssertEqual(pixel(saved, 3, 12).0, 255)
+        XCTAssertEqual(pixel(saved, 20, 12).0, 255)
+    }
+
+    func testRedactionAtTheEdgePreservesCaptureSize() throws {
+        let doc = Document(image: solidImage(64, 48, gray: 1))
+        doc.add(Mark(tool: .redact, color: RGBA.palette[0],
+                     start: CGPoint(x: 32, y: 24), end: CGPoint(x: 65, y: 49)))
+        let image = try XCTUnwrap(Renderer.flatten(doc))
+        XCTAssertEqual(image.width, 64)
+        XCTAssertEqual(image.height, 48)
+        XCTAssertLessThan(pixel(image, 63, 47).0, 40)
+    }
+
     func testFlattenDrawsMarksAndAppliesCrop() {
         let doc = Document(image: solidImage(gray: 0.5))
         doc.add(Mark(tool: .redact, color: RGBA.palette[0], start: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 100)))

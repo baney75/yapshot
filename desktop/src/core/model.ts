@@ -594,12 +594,13 @@ export class Doc {
     return [...this.marks].reverse().find((m) => distance(p, m, this.width, this.measure) <= tolerance);
   }
 
-  /** The image plus every mark that reaches past it, with a margin. Equal to `bounds` otherwise. */
+  /** The image plus marks that reach past it, with a margin. Redactions only cover existing content. */
   get canvas(): Rect { return this.canvasIncluding(this.marks); }
 
   canvasIncluding(marks: Mark[]): Rect {
     let r = this.bounds;
     for (const m of marks) {
+      if (m.tool === "redact") continue;
       const e = extent(m, this.width, this.measure);
       if (!containsRect(this.bounds, e)) {
         const pad = Math.max(12, strokeWidth(m.size, this.width) * 2.5);
