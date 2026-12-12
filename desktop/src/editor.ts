@@ -12,7 +12,7 @@ import {
   intersection, inkShape, markRect, stroke,
   moveHandle, offset, strokeWidth, textOrStepRect, type Mark, type Point, type Rect, type StrokeSize, type Tool,
 } from "./core/model";
-import { FONT, drawBackground, drawMark, edges, flatten, ink, type Edges } from "./core/render";
+import { FONT, drawBackground, drawMark, edges, flatten, ink } from "./core/render";
 import { resolveToolKeys } from "./core/settings";
 
 export async function startEditor(root: HTMLElement, file: string, owns: boolean) {
@@ -78,7 +78,7 @@ class Editor {
   buttons: Record<string, HTMLButtonElement> = {};
 
   constructor(private root: HTMLElement, private file: string, private owns: boolean, private doc: Doc,
-              private image: ImageBitmap, private border: Edges,
+              private image: ImageBitmap, private border: ReturnType<typeof edges>,
               private keys: Record<Tool, string>) {
     this.build();
     this.bind();
@@ -180,10 +180,11 @@ class Editor {
     ctx.shadowColor = "rgba(0,0,0,0.35)";
     ctx.shadowBlur = 14 * this.ppp * s;
     ctx.shadowOffsetY = 2 * this.ppp * s;
-    ctx.fillStyle = css(this.border.color.a === 0 ? { r: 1, g: 1, b: 1, a: 1 } : this.border.color);
+    const border = this.border(marks);
+    ctx.fillStyle = css(border.color.a === 0 ? { r: 1, g: 1, b: 1, a: 1 } : border.color);
     ctx.fillRect(canvas.x, canvas.y, canvas.w, canvas.h);
     ctx.restore();
-    drawBackground(ctx, this.image, this.doc, canvas, this.border);
+    drawBackground(ctx, this.image, this.doc, canvas, border);
     for (const m of marks) {
       // An arrow whose label is open shows the editor in place of its label.
       if (m.id !== this.editingId) drawMark(ctx, m, this.doc.width);

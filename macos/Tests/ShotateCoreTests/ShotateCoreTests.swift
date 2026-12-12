@@ -110,6 +110,37 @@ final class ShotateCoreTests: XCTestCase {
         XCTAssertEqual(pixel(saved, 20, 12).0, 255)
     }
 
+    func testRedactionPreventsHiddenPixelsFromGrowingIntoTheMargin() throws {
+        let corners = [CGRect(x: 0, y: 0, width: 42, height: 38), CGRect(x: 107, y: 64, width: 53, height: 56)]
+        for areas in [corners, [CGRect(x: 0, y: 0, width: 160, height: 120)]] {
+            func render(_ shade: CGFloat) throws -> Data {
+                let ctx = try XCTUnwrap(CGContext(data: nil, width: 160, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: 160, height: 120))
+                ctx.setFillColor(CGColor(gray: shade, alpha: 1))
+                areas.forEach { ctx.fill($0) }
+                let doc = Document(image: try XCTUnwrap(ctx.makeImage()))
+                doc.add(Mark(tool: .box, color: RGBA.palette[0], start: CGPoint(x: -20, y: -20), end: CGPoint(x: 180, y: 140)))
+                for r in areas {
+                    doc.add(Mark(tool: .redact, color: RGBA.palette[0],
+                        start: CGPoint(x: r.maxX + 0.4, y: r.maxY + 0.4), end: CGPoint(x: r.minX + 0.2, y: r.minY + 0.2)))
+                }
+                let out = try XCTUnwrap(Renderer.flatten(doc))
+                XCTAssertGreaterThan(out.width, 160)
+                if areas.count == 2 { XCTAssertEqual(pixel(out, Int(-doc.canvas.minX) - 5, Int(-doc.canvas.minY) + 90).0, 255) }
+                let bytes = try XCTUnwrap(out.dataProvider?.data) as Data
+                doc.undo()
+                let visible = try XCTUnwrap(Renderer.flatten(doc))
+                XCTAssertNotEqual(try XCTUnwrap(visible.dataProvider?.data) as Data, bytes)
+                doc.redo()
+                XCTAssertEqual(try XCTUnwrap(Renderer.flatten(doc)?.dataProvider?.data) as Data, bytes)
+                return bytes
+            }
+            XCTAssertEqual(try render(0), try render(0.8), "No side or corner may depend on masked pixels")
+        }
+    }
+
     func testRedactionAtTheEdgePreservesCaptureSize() throws {
         let doc = Document(image: solidImage(64, 48, gray: 1))
         doc.add(Mark(tool: .redact, color: RGBA.palette[0],
