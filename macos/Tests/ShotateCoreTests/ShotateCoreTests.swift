@@ -144,6 +144,16 @@ final class ShotateCoreTests: XCTestCase {
         }
     }
 
+    func testPendingRedactionBlocksExportBeforeTheRevisionChanges() {
+        let mask = Mark(tool: .redact, color: RGBA.palette[0], start: .zero, end: CGPoint(x: 9, y: 9))
+        let box = Mark(tool: .box, color: RGBA.palette[0], start: .zero, end: CGPoint(x: 9, y: 9))
+        XCTAssertTrue(Document.redactionPending(draft: mask, live: nil))
+        XCTAssertTrue(Document.redactionPending(draft: nil, live: mask))
+        XCTAssertTrue(Document.redactionPending(draft: box, live: mask))
+        XCTAssertFalse(Document.redactionPending(draft: box, live: nil))
+        XCTAssertFalse(Document.redactionPending(draft: nil, live: nil))
+    }
+
     func testRedactionAtTheEdgePreservesCaptureSize() throws {
         let doc = Document(image: solidImage(64, 48, gray: 1))
         doc.add(Mark(tool: .redact, color: RGBA.palette[0],

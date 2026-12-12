@@ -278,6 +278,11 @@ extension Mark {
 
 /// The editable state of one screenshot: base image, marks, crop, and undo history.
 public final class Document {
+    /// The saved revision omits the mask until the pointer is released.
+    public static func redactionPending(draft: Mark?, live: Mark?) -> Bool {
+        draft?.tool == .redact || live?.tool == .redact
+    }
+
     public let image: CGImage
     /// 144 for Retina captures. Kept on export so the image shows at its real size in other apps.
     public let dpi: CGFloat

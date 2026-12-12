@@ -354,6 +354,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// Returns nil when the save failed; the user has been told and the window stays open.
     @discardableResult
     func saveEdits() -> URL? {
+        guard !canvas.redactionPending else { NSSound.beep(); return nil }
         canvas.commitText()
         guard doc.revision != savedRevision else { return savedCopy ?? fileURL }
         guard let image = flattened() else {
@@ -460,6 +461,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func saveCopy() {
+        guard !canvas.redactionPending else { NSSound.beep(); return }
         guard let window, let image = flattened() else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
