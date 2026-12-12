@@ -10,8 +10,9 @@ describe("document", () => {
   it("redacts every touched pixel on a backward drag at fractional zoom", () => {
     const fills: number[][] = [];
     const ctx = {
+      fillStyle: "",
       save() {}, restore() {}, beginPath() {}, roundRect() {}, fill() {},
-      fillRect(...args: number[]) { fills.push(args); },
+      fillRect(...args: number[]) { expect(this.fillStyle).toBe("rgb(28,28,31)"); fills.push(args); },
     };
     drawMark(ctx as unknown as CanvasRenderingContext2D,
       mark("redact", red, { x: 23.25, y: 20.25 }, { x: 8.75, y: 9.75 }), 32);

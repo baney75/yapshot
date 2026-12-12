@@ -93,6 +93,13 @@ final class ShotateCoreTests: XCTestCase {
         let png = try XCTUnwrap(Renderer.pngData(image))
         let saved = try XCTUnwrap(Renderer.loadDocument(data: png)).image
         let solid = pixel(saved, 12, 12)
+        let dark = Document(image: solidImage(32, 32, gray: 0))
+        dark.add(doc.marks[0])
+        dark.setCrop(CGRect(x: 4, y: 4, width: 24, height: 24))
+        let darkImage = try XCTUnwrap(Renderer.flatten(dark))
+        let darkPNG = try XCTUnwrap(Renderer.pngData(darkImage))
+        let other = try XCTUnwrap(Renderer.loadDocument(data: darkPNG)).image
+        XCTAssertTrue(solid == pixel(other, 12, 12), "the mask must hide both light and dark sources")
         XCTAssertLessThan(solid.0, 40)
         var exposed = 0
         for y in 5...16 {
