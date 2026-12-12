@@ -19,6 +19,26 @@ describe("document", () => {
     expect(fills).toEqual([[8, 9, 16, 12]]);
   });
 
+  it("removes redacted pixels before cleaning edge strips or blending corners", () => {
+    const width = 160, height = 120;
+    for (const areas of [[[0, 0, 42, 38], [107, 64, 160, 120]], [[0, 0, 160, 120]]]) {
+      const masks = areas.map(([x, y, x1, y1]) =>
+        mark("redact", red, { x: x1 + 0.4, y: y1 + 0.4 }, { x: x + 0.2, y: y + 0.2 }));
+      const render = (shade: number) => {
+        const data = new Uint8ClampedArray(width * height * 4).fill(255);
+        for (const [x, y, x1, y1] of areas) {
+          for (let j = y; j < y1; j++) for (let i = x; i < x1; i++) data.set([shade, 0, 0, 255], (j * width + i) * 4);
+        }
+        const source = { width, height, data } as ImageData;
+        const strips = edgeStrips(source, 1, masks);
+        expect(strips).not.toEqual(edgeStrips(source));
+        if (areas.length === 2) expect(strips[0][90 * 4]).toEqual(255);
+        return { strips, corners: cornerColors(strips) };
+      };
+      expect(render(0)).toEqual(render(230));
+    }
+  });
+
   it("keeps the capture size when redacting to the edge", () => {
     const doc = new Doc(64, 48, measure);
     doc.add(mark("redact", red, { x: 32, y: 24 }, { x: 65, y: 49 }));
@@ -420,4 +440,29 @@ describe("tool keys", () => {
     const named = resolveToolKeys({ box: "p", pen: "p" });
     expect([named.pen, named.box]).toEqual(["p", "r"]);
   });
+});
+
+vi.mock("../api", () => ({ api: { saveDialog: vi.fn(), copyText: vi.fn(), closeWindow: vi.fn() } }));
+import { Editor } from "../editor";
+import { api } from "../api";
+
+it("waits for a redaction drag before saving, copying a path or exporting a PNG", async () => {
+  const mask = mark("redact", red, { x: 0, y: 16 }, { x: 18, y: 40 });
+  for (const move of [false, true]) {
+    const editor: Editor = Object.assign(Object.create(Editor.prototype), {
+      file: "sample.png", doc: new Doc(64, 48, measure), savedRevision: 0,
+      draft: move ? null : mask, live: move ? mask : null,
+      commitText: vi.fn(), toast: vi.fn(), png: vi.fn(),
+    });
+    expect(await editor.saveEdits()).toBeNull();
+    await editor.finish(true, false);
+    await editor.finish(false, true);
+    await editor.saveCopy();
+    expect(editor.png).not.toHaveBeenCalled();
+    expect(api.saveDialog).not.toHaveBeenCalled();
+    expect(api.copyText).not.toHaveBeenCalled();
+    expect(api.closeWindow).not.toHaveBeenCalled();
+    editor.live = editor.draft = null;
+    expect(await editor.saveEdits()).toBe("sample.png");
+  }
 });

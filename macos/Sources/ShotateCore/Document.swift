@@ -307,6 +307,25 @@ public final class Document {
     /// the order bottom-left, bottom-right, top-left, top-right.
     public let cornerColors: [RGBA]
 
+    public typealias Edges = (border: RGBA, strips: [CGImage?], corners: [RGBA])
+    private var maskedEdges: (masks: [CGRect], edges: Edges)?
+
+    /// Keep only the last edge edit. A moving draft must not use the committed mark's strips.
+    public func edges(for marks: [Mark]) -> Edges {
+        let masks = marks.compactMap { m -> CGRect? in
+            guard m.tool == .redact else { return nil }
+            let r = m.rect.integral.intersection(bounds)
+            guard !r.isEmpty, r.minX == 0 || r.maxX == bounds.maxX || r.minY == 0 || r.maxY == bounds.maxY else { return nil }
+            // The edge samples run from the top, unlike the document's mark coordinates.
+            return CGRect(x: r.minX, y: bounds.maxY - r.maxY, width: r.width, height: r.height)
+        }
+        if masks.isEmpty { return (borderColor, edgeStrips, cornerColors) }
+        if let cached = maskedEdges, cached.masks == masks { return cached.edges }
+        let result = Document.edges(of: image, pixelsPerPoint: dpi / 72, masks: masks)
+        maskedEdges = (masks, result)
+        return result
+    }
+
     public init(image: CGImage, dpi: CGFloat = 72) {
         self.image = image
         self.dpi = dpi > 0 ? dpi : 72
@@ -330,7 +349,7 @@ public final class Document {
 
     /// The most common color along the outermost ring of pixels, each side's cleaned strip, and the
     /// corner colors.
-    static func edges(of image: CGImage, pixelsPerPoint: CGFloat = 1) -> (border: RGBA, strips: [CGImage?], corners: [RGBA]) {
+    static func edges(of image: CGImage, pixelsPerPoint: CGFloat = 1, masks: [CGRect] = []) -> Edges {
         let w = image.width, h = image.height
         let white = RGBA(1, 1, 1)
         guard w > 0, h > 0 else { return (white, [nil, nil, nil, nil], [white, white, white, white]) }
@@ -342,6 +361,15 @@ public final class Document {
         var cleaned: [[UInt8]] = []
         for rect in rects {
             guard var px = pixels(of: image, in: rect) else { strips.append(nil); cleaned.append([]); continue }
+            // Cleanup can spread a color beyond the covered coordinates. Mask before sampling.
+            for mask in masks {
+                let hit = rect.intersection(mask)
+                guard !hit.isEmpty else { continue }
+                let start = Int(hit.minX - rect.minX + hit.minY - rect.minY)
+                for i in start..<(start + Int(max(hit.width, hit.height))) {
+                    px[i * 4] = 28; px[i * 4 + 1] = 28; px[i * 4 + 2] = 31; px[i * 4 + 3] = 255
+                }
+            }
             for i in stride(from: 0, to: px.count, by: 4) { all.add((Int(px[i]), Int(px[i + 1]), Int(px[i + 2]), Int(px[i + 3]))) }
             removeThinRuns(&px, pixelsPerPoint: pixelsPerPoint)
             strips.append(makeImage(px, width: Int(rect.width), height: Int(rect.height)))

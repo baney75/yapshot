@@ -179,10 +179,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: -2 * pixelsPerPoint), blur: 10 * pixelsPerPoint,
                       color: CGColor(gray: 0, alpha: 0.35))
-        ctx.setFillColor(doc.borderColor.cgColor)
+        let border = doc.edges(for: marks)
+        ctx.setFillColor(border.border.cgColor)
         ctx.fill(canvas)
         ctx.restoreGState()
-        Renderer.drawBackground(doc, canvas: canvas, in: ctx)
+        Renderer.drawBackground(doc, canvas: canvas, in: ctx, edges: border)
         // Marks up to the first one a drag or draft changes come from the cached layer; the rest are
         // drawn fresh. Without a drag that is every mark, so hovering and selecting redraw nothing.
         // A live resize changes the size every frame, so the layer would never be reused.

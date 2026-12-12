@@ -175,15 +175,16 @@ public enum Renderer {
     /// row or column of pixels with thin detail taken out (see `Document.edgeStrips`), so a title bar
     /// or a page background carries on without streaks, and each corner takes the color where the two
     /// strips beside it meet (see `Document.cornerColors`).
-    public static func drawBackground(_ doc: Document, canvas: CGRect, in ctx: CGContext) {
+    public static func drawBackground(_ doc: Document, canvas: CGRect, in ctx: CGContext, edges: Document.Edges? = nil) {
         let img = doc.image, b = doc.bounds
         if canvas != b {
+            let border = edges ?? doc.edges(for: doc.marks)
             // Bottom-left, bottom-right, top-left, top-right, as `Document.cornerColors` orders them.
             let corners = [CGRect(x: canvas.minX, y: canvas.minY, width: -canvas.minX, height: -canvas.minY),
                            CGRect(x: b.maxX, y: canvas.minY, width: canvas.maxX - b.maxX, height: -canvas.minY),
                            CGRect(x: canvas.minX, y: b.maxY, width: -canvas.minX, height: canvas.maxY - b.maxY),
                            CGRect(x: b.maxX, y: b.maxY, width: canvas.maxX - b.maxX, height: canvas.maxY - b.maxY)]
-            for (color, rect) in zip(doc.cornerColors, corners) where rect.width > 0 && rect.height > 0 {
+            for (color, rect) in zip(border.corners, corners) where rect.width > 0 && rect.height > 0 {
                 ctx.setFillColor(color.cgColor)
                 ctx.fill(rect)
             }
@@ -194,7 +195,7 @@ public enum Renderer {
                          CGRect(x: b.maxX, y: 0, width: canvas.maxX - b.maxX, height: b.height),
                          CGRect(x: 0, y: canvas.minY, width: b.width, height: -canvas.minY),
                          CGRect(x: 0, y: b.maxY, width: b.width, height: canvas.maxY - b.maxY)]
-            for (strip, dest) in zip(doc.edgeStrips, sides) where dest.width > 0 && dest.height > 0 {
+            for (strip, dest) in zip(border.strips, sides) where dest.width > 0 && dest.height > 0 {
                 if let strip { ctx.draw(strip, in: dest) }
             }
             ctx.restoreGState()

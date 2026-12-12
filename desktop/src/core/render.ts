@@ -160,18 +160,16 @@ function drawPen(ctx: Ctx, m: Mark, w: number) {
 }
 
 /** The most common color in the outermost ring of pixels; transparent edges stay transparent. */
-export function edgeColor(data: ImageData): RGBA {
-  const { width: w, height: h, data: px } = data;
+function edgeColor([l, r, t, b]: Uint8ClampedArray[]): RGBA {
   const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
-  const visit = (x: number, y: number) => {
-    const i = (y * w + x) * 4;
+  const visit = (px: Uint8ClampedArray, i: number) => {
     const a = px[i + 3];
     const key = a === 0 ? -1 : ((px[i] >> 3) << 10) | ((px[i + 1] >> 3) << 5) | (px[i + 2] >> 3);
     const e = buckets.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
     buckets.set(key, { n: e.n + 1, r: e.r + px[i], g: e.g + px[i + 1], b: e.b + px[i + 2] });
   };
-  for (let x = 0; x < w; x++) { visit(x, 0); visit(x, h - 1); }
-  for (let y = 0; y < h; y++) { visit(0, y); visit(w - 1, y); }
+  for (let i = 0; i < t.length; i += 4) { visit(t, i); visit(b, i); }
+  for (let i = 0; i < l.length; i += 4) { visit(l, i); visit(r, i); }
   let best: [number, { n: number; r: number; g: number; b: number }] | null = null;
   for (const entry of buckets) if (!best || entry[1].n > best[1].n) best = entry;
   if (!best) return rgba(1, 1, 1);
@@ -184,30 +182,64 @@ export function edgeColor(data: ImageData): RGBA {
  *  pixels with thin detail taken out (see `removeThinRuns`), in the order left, right, top, bottom. */
 export interface Edges { color: RGBA; strips: CanvasImageSource[]; corners: RGBA[] }
 
-/** The cleaned edge strips of an image as RGBA bytes: left and right top to bottom, top and bottom
- *  left to right. */
-export function edgeStrips(data: ImageData, pixelsPerPoint = 1): Uint8ClampedArray[] {
+/** Keep just the four raw strips, so moving a mask never needs another full image read. */
+function sampleEdges(data: ImageData): Uint8ClampedArray[] {
   const { width: w, height: h, data: px } = data;
   const strip = (n: number, at: (i: number) => number) => {
     const out = new Uint8ClampedArray(n * 4);
     for (let i = 0; i < n; i++) out.set(px.subarray(at(i), at(i) + 4), i * 4);
-    removeThinRuns(out, pixelsPerPoint);
     return out;
   };
   return [strip(h, (y) => y * w * 4), strip(h, (y) => (y * w + w - 1) * 4), strip(w, (x) => x * 4), strip(w, (x) => ((h - 1) * w + x) * 4)];
 }
 
-/** `pixelsPerPoint` is the screen scale the image was taken at, so "32 points" means the same on
- *  every display (see `removeThinRuns`). */
-export function edges(data: ImageData, pixelsPerPoint = 1): Edges {
+function edgeMasks(marks: Mark[], w: number, h: number) {
+  return marks.filter(m => m.tool === "redact").map(m => integral(markRect(m))).filter(r =>
+    r.w > 0 && r.h > 0 && r.x < w && r.y < h && r.x + r.w > 0 && r.y + r.h > 0 &&
+    (r.x <= 0 || r.y <= 0 || r.x + r.w >= w || r.y + r.h >= h));
+}
+
+function cleanedEdges(samples: Uint8ClampedArray[], pixelsPerPoint: number, masks: Rect[]) {
+  const raw = samples.map(s => s.slice());
+  const [l, r, t, b] = raw;
+  const cover = (strip: Uint8ClampedArray, start: number, end: number) => {
+    const limit = Math.min(strip.length / 4, end);
+    for (let i = Math.max(0, start); i < limit; i++) strip.set([28, 28, 31, 255], i * 4);
+  };
+  // Cleaning and corner blending can spread color. Remove masked samples first.
+  for (const { x, y, w, h } of masks) {
+    if (x <= 0) cover(l, y, y + h);
+    if (x + w >= t.length / 4) cover(r, y, y + h);
+    if (y <= 0) cover(t, x, x + w);
+    if (y + h >= l.length / 4) cover(b, x, x + w);
+  }
+  const color = edgeColor(raw);
+  for (const strip of raw) removeThinRuns(strip, pixelsPerPoint);
+  return { raw, color };
+}
+
+export function edgeStrips(data: ImageData, pixelsPerPoint = 1, marks: Mark[] = []) {
+  return cleanedEdges(sampleEdges(data), pixelsPerPoint, edgeMasks(marks, data.width, data.height)).raw;
+}
+
+export function edges(data: ImageData, pixelsPerPoint = 1) {
+  const samples = sampleEdges(data);
   const { width: w, height: h } = data;
-  const raw = edgeStrips(data, pixelsPerPoint);
-  const strips = raw.map((px, i) => {
-    const c = new OffscreenCanvas(i < 2 ? 1 : w, i < 2 ? h : 1);
-    c.getContext("2d")!.putImageData(new ImageData(px, c.width, c.height), 0, 0);
-    return c;
-  });
-  return { color: edgeColor(data), strips, corners: cornerColors(raw) };
+  let last: { key: string; value: Edges } | undefined;
+  return (marks: Mark[]) => {
+    const masks = edgeMasks(marks, w, h);
+    const key = JSON.stringify(masks);
+    if (last?.key === key) return last.value;
+    const { raw, color } = cleanedEdges(samples, pixelsPerPoint, masks);
+    const strips = raw.map((px, i) => {
+      const c = new OffscreenCanvas(i < 2 ? 1 : w, i < 2 ? h : 1);
+      c.getContext("2d")!.putImageData(new ImageData(px, c.width, c.height), 0, 0);
+      return c;
+    });
+    const value = { color, strips, corners: cornerColors(raw) };
+    last = { key, value };
+    return value;
+  };
 }
 
 /** Each corner's color, where the cleaned strips beside it meet (the average of their end pixels),
@@ -252,12 +284,12 @@ export function drawBackground(ctx: Ctx, image: CanvasImageSource, doc: Doc, can
 }
 
 /** The finished image: canvas background, marks in order, then the crop. */
-export function flatten(image: CanvasImageSource, doc: Doc, border: Edges): OffscreenCanvas {
+export function flatten(image: CanvasImageSource, doc: Doc, border: ReturnType<typeof edges>): OffscreenCanvas {
   const canvas = doc.canvas;
   const full = new OffscreenCanvas(canvas.w, canvas.h);
   const ctx = full.getContext("2d")!;
   ctx.translate(-canvas.x, -canvas.y);
-  drawBackground(ctx, image, doc, canvas, border);
+  drawBackground(ctx, image, doc, canvas, border(doc.marks));
   for (const m of doc.marks) drawMark(ctx, m, doc.width);
   const crop = doc.effectiveCrop;
   if (!crop) return full;
