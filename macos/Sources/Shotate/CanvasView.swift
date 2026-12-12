@@ -327,7 +327,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case .highlight:
             selectedID = nil
             // Snapping either end to an image guide could collapse a line or turn it into an area.
-            let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint)
+            let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint, bounds: doc.bounds)
             highlight = (stroke, nil)
         case .pen:
             selectedID = nil
@@ -811,7 +811,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func resizedHighlight(_ m: Mark, to size: StrokeSize) -> Mark {
         let axis = highlightAxes[m.id] ?? Highlight.Axis(rect: m.rect)
         highlightAxes[m.id] = axis
-        return axis.resized(m, to: size)
+        return axis.resized(m, to: size, within: doc.bounds)
     }
 
     func applySizeToSelection(_ s: StrokeSize) {

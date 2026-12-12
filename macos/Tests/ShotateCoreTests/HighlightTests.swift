@@ -5,7 +5,7 @@ import XCTest
 
 extension ShotateCoreTests {
     private func highlighter(_ size: StrokeSize = .medium, dpi: CGFloat = 72, scale: CGFloat = 1) -> Highlight {
-        Highlight(start: CGPoint(x: 150, y: 100), color: RGBA.palette[1], size: size, dpi: dpi, pixelsPerPoint: scale)
+        Highlight(start: CGPoint(x: 150, y: 100), color: RGBA.palette[1], size: size, dpi: dpi, pixelsPerPoint: scale, bounds: CGRect(x: 0, y: 0, width: 600, height: 400))
     }
 
     func testSweepThresholdAndShiftLockUseViewPoints() throws {
@@ -35,7 +35,7 @@ extension ShotateCoreTests {
         }
         let box = try XCTUnwrap(h.drag(to: CGPoint(x: 270, y: 132), shift: false))
         XCTAssertEqual(box.mark.rect, CGRect(x: 150, y: 100, width: 120, height: 32))
-        let larger = box.axis.resized(box.mark, to: .thick)
+        let larger = box.axis.resized(box.mark, to: .thick, within: .infinite)
         XCTAssertEqual(larger.rect.width, 120)
         XCTAssertGreaterThan(larger.rect.height, 32)
         XCTAssertEqual(larger.rect.midY, 116)
@@ -47,7 +47,7 @@ extension ShotateCoreTests {
             let line = try XCTUnwrap(highlighter(.thick).drag(to: p, shift: false))
             var mark = line.mark
             for size in [StrokeSize.thin, .medium, .thick] {
-                mark = line.axis.resized(mark, to: size)
+                mark = line.axis.resized(mark, to: size, within: .infinite)
                 XCTAssertEqual(mark.rect, highlighter(size).drag(to: p, shift: false)?.mark.rect)
                 XCTAssertEqual(horizontal ? mark.rect.width : mark.rect.height, 4)
             }
@@ -96,5 +96,90 @@ extension ShotateCoreTests {
         let png = try XCTUnwrap(Renderer.pngData(try XCTUnwrap(Renderer.flatten(doc)), dpi: doc.dpi))
         let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
         return try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    func testInsideHighlightsFitAllFourEdgesWithoutLosingInk() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 600, height: 400)
+        let cases: [(CGPoint, CGPoint, Bool, Bool, Bool)] = [
+            (CGPoint(x: 20, y: 1), CGPoint(x: 160, y: 1), false, true, false),
+            (CGPoint(x: 160, y: 399), CGPoint(x: 20, y: 397), false, true, true),
+            (CGPoint(x: 1, y: 20), CGPoint(x: 2, y: 160), false, false, false),
+            (CGPoint(x: 599, y: 160), CGPoint(x: 599, y: 20), false, false, true),
+            (CGPoint(x: 0, y: 400), CGPoint(x: 140, y: 310), true, true, true)
+        ]
+        for (start, end, shift, horizontal, far) in cases {
+            for dpi: CGFloat in [72, 144] {
+                let doc = Document(image: solidImage(600, 400, gray: 1), dpi: dpi)
+                let h = Highlight(start: start, color: RGBA.palette[1], size: .medium,
+                                  dpi: dpi, pixelsPerPoint: 2, bounds: bounds)
+                let band = try XCTUnwrap(h.drag(to: end, shift: shift))
+                doc.add(band.mark)
+                func verify(_ thickness: Int) throws {
+                    let image = try exportedHighlight(doc)
+                    XCTAssertEqual(image.width, 600)
+                    XCTAssertEqual(image.height, 400)
+                    let span = thickness * Int(dpi / 72)
+                    let limit = horizontal ? 400 : 600
+                    let range = far ? (limit - span)..<limit : 0..<span
+                    let ctx = try XCTUnwrap(CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8,
+                        bytesPerRow: 2400, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                    ctx.draw(image, in: bounds)
+                    let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+                    let ink = (0..<limit).filter { i in
+                        let x = horizontal ? 80 : i, y = horizontal ? i : 80
+                        return pixels[((399 - y) * 600 + x) * 4 + 2] < 250
+                    }
+                    XCTAssertEqual(ink, Array(range))
+                    XCTAssertEqual(doc.hitTest(start, tolerance: 0)?.id, band.mark.id)
+                }
+                try verify(20)
+                doc.update(band.axis.resized(band.mark, to: .thick, within: bounds))
+                try verify(28)
+                doc.undo()
+                try verify(20)
+                doc.redo()
+                try verify(28)
+                doc.update(band.axis.resized(doc.marks[0], to: .thin, within: bounds))
+                try verify(12)
+            }
+        }
+    }
+
+    func testHighlightsAtCornersOnTinyImagesAndOutsideTheSource() throws {
+        let doc = Document(image: solidImage(64, 8, gray: 1))
+        let h = Highlight(start: CGPoint(x: 0, y: 1), color: RGBA.palette[1], size: .medium,
+                          dpi: 72, pixelsPerPoint: 1, bounds: doc.bounds)
+        let band = try XCTUnwrap(h.drag(to: CGPoint(x: 64, y: 1), shift: false))
+        XCTAssertEqual(band.mark.rect, doc.bounds)
+        doc.add(band.mark)
+        doc.update(band.axis.resized(band.mark, to: .thin, within: doc.bounds))
+        XCTAssertEqual(doc.marks[0].rect, doc.bounds)
+        XCTAssertEqual(doc.canvas, doc.bounds)
+        let outside = try XCTUnwrap(h.drag(to: CGPoint(x: -20, y: 1), shift: false))
+        doc.add(outside.mark)
+        XCTAssertLessThan(doc.canvas.minX, -20)
+        doc.undo()
+        XCTAssertEqual(doc.canvas, doc.bounds)
+    }
+
+    func testHighlightAreaAtTheEdgeOnlyChangesTheRequestedPixels() throws {
+        let doc = Document(image: solidImage(100, 80, gray: 1))
+        let h = Highlight(start: .zero, color: RGBA.palette[1], size: .medium,
+                          dpi: 72, pixelsPerPoint: 1, bounds: doc.bounds)
+        let area = try XCTUnwrap(h.drag(to: CGPoint(x: 70, y: 40), shift: false))
+        XCTAssertEqual(Renderer.extent(of: area.mark, imageWidth: 100), area.mark.rect)
+        doc.add(Mark(tool: .redact, color: RGBA.palette[0], start: .zero, end: CGPoint(x: 20, y: 12)))
+        doc.add(area.mark)
+        let im = try exportedHighlight(doc)
+        XCTAssertEqual(im.width, 100)
+        XCTAssertEqual(im.height, 80)
+        XCTAssertLessThan(pixel(im, 0, 0).2, 60)
+        XCTAssertLessThan(pixel(im, 42, 0).2, 240)
+        XCTAssertEqual(pixel(im, 78, 0).2, 255)
+        var box = area.mark
+        box.tool = .box
+        let w = box.size.width(forImageWidth: 100)
+        XCTAssertEqual(Renderer.extent(of: box, imageWidth: 100), box.rect.insetBy(dx: -w, dy: -w))
     }
 }
