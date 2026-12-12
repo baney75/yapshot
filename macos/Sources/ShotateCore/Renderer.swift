@@ -248,7 +248,8 @@ public enum Renderer {
             ctx.setLineWidth(w)
             ctx.strokeEllipse(in: m.rect)
         case .highlight:
-            ctx.setFillColor(m.color.with(alpha: 0.38).cgColor)
+            // Keep text legible on both light and dark pages, including in the editor's transparent mark layers.
+            ctx.setFillColor(m.color.with(alpha: 0.24).cgColor)
             ctx.fill(m.rect)
         case .redact:
             // Rounded corners and antialiased edges would leave some source pixels visible.
