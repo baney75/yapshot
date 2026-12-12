@@ -26,6 +26,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     private(set) var selectedID: UUID? { didSet { if oldValue != selectedID { needsDisplay = true; onChange?() } } }
     private var hoverID: UUID? { didSet { if oldValue != hoverID { needsDisplay = true } } }
+    var redactionPending: Bool { Document.redactionPending(draft: draft, live: live) }
     private var draft: Mark? { didSet { needsDisplay = true } }
     /// The selected mark while it is being moved or resized, before the change is committed.
     private var live: Mark? { didSet { needsDisplay = true } }
