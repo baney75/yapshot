@@ -329,7 +329,8 @@ final class ShortcutsPane: SettingsPane {
         let record = app?.canRecord == true
             ? [("recordArea", "Record area:"), ("recordScreen", "Record full screen:"), ("recordApp", "Record app and log:")]
             : []
-        let global = form(([("captureArea", "Capture area:"), ("captureWindow", "Capture window:"),
+        let global = form(([("captureArea", "Capture area:"), ("captureRedact", "Capture & Redact:"),
+                            ("captureWindow", "Capture window:"),
                             ("captureScreen", "Capture full screen:")] + record
                            + [("voiceNote", "Quick voice note:")]).map { name, title in
             let r = ShortcutRecorder(value: app?.settings.shortcuts[name] ?? "")

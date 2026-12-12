@@ -1,7 +1,7 @@
 import AppKit
 import ShotateCore
 
-/// One screenshot's editor. A capture is already on disk and on the clipboard before this opens.
+/// One screenshot's editor. Capture & Redact stays in memory until confirmed.
 /// Edits are written back into Yapshot's own captures; an image opened from elsewhere is never
 /// overwritten, its edits go to a "… (edited).png" copy next to it.
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
@@ -21,6 +21,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var redoButton = NSButton()
     private var deleteButton = NSButton()
     private var finished = false
+    private let review: RedactionReview?
+    private var confirmButton: NSButton?
+    var isReviewing: Bool { review?.closed == false }
     private let status = NSTextField(labelWithString: "")
 
     /// For the editor's tool keys and the fallback save folder. The app hands over every change, so
@@ -30,9 +33,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// The capture's PNG as screencapture wrote it, for copying before any edit is saved.
     private let capturePNG: Data?
 
-    init(document: Document, fileURL: URL, ownsFile: Bool, capturePNG: Data? = nil, settings: Settings) {
+    init(document: Document, fileURL: URL, ownsFile: Bool, capturePNG: Data? = nil, settings: Settings, review: Bool = false) {
         doc = document
-        self.capturePNG = capturePNG
+        self.review = review ? RedactionReview() : nil
+        self.capturePNG = review ? nil : capturePNG
         self.settings = settings
         self.fileURL = fileURL
         self.ownsFile = ownsFile
@@ -52,8 +56,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         // takes keys as the key window either way, like the capture overlay and the paste chooser.
         window.becomesKeyOnlyIfNeeded = false
         window.hidesOnDeactivate = false
-        window.title = fileURL.deletingPathExtension().lastPathComponent
-        window.representedURL = fileURL
+        window.title = review ? "Capture & Redact" : fileURL.deletingPathExtension().lastPathComponent
+        if !review { window.representedURL = fileURL }
         window.minSize = CGSize(width: 720, height: 320)
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.moveToActiveSpace)  // open on the Space the user is looking at
@@ -64,7 +68,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         buildContent()
         canvas.onChange = { [weak self] in self?.refresh() }
         // Select first, so a click on a fresh screenshot never drops an arrow by accident.
-        select(tool: .select)
+        select(tool: review ? .redact : .select)
         select(colorIndex: 0)
         refresh()
     }
@@ -92,7 +96,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         toolControl.segmentDistribution = .fillEqually
         toolControl.widthAnchor.constraint(equalToConstant: CGFloat(Tool.allCases.count) * 31).isActive = true
         toolControl.onHover = { [weak self] i in self?.showToolTip(i) }
-        showToolKeys()
         bar.addArrangedSubview(toolControl)
 
         // The tools, the colors, the sizes: a wider gap between groups than inside one.
@@ -122,28 +125,36 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        bar.addArrangedSubview(spacer)
+        bar.setCustomSpacing(16, after: sizeControl)
 
         undoButton = iconButton("arrow.uturn.backward", "Undo (⌘Z)", #selector(undoClicked))
         redoButton = iconButton("arrow.uturn.forward", "Redo (⇧⌘Z)", #selector(redoClicked))
-        deleteButton = iconButton("trash", "Delete the selected mark (Delete). ⌘⌫ moves the whole capture to the Trash.",
-                                  #selector(deleteClicked))
+        let deleteTip = review == nil ? "Delete the selected mark (Delete). ⌘⌫ moves the whole capture to the Trash."
+            : "Delete the selected mark (Delete)"
+        deleteButton = iconButton("trash", deleteTip, #selector(deleteClicked))
         bar.addArrangedSubview(deleteButton)
         bar.addArrangedSubview(undoButton)
         bar.addArrangedSubview(redoButton)
-        // Editing, then the ways out (drag, copy the path, save a copy), then Copy & Close.
-        bar.setCustomSpacing(16, after: redoButton)
-        bar.addArrangedSubview(DragOutButton(controller: self))
-        bar.addArrangedSubview(iconButton("doc.on.clipboard", "Copy file path (⇧⌘C), for terminals", #selector(copyPathClicked)))
-        let save = iconButton("square.and.arrow.down", "Save a copy as… (⌘S)", #selector(saveCopyClicked))
-        bar.addArrangedSubview(save)
-        bar.setCustomSpacing(12, after: save)
-        let copy = NSButton(title: "Copy & Close", target: self, action: #selector(copyClicked))
-        copy.bezelStyle = .rounded
-        copy.bezelColor = .controlAccentColor
-        // Return is handled in handleKey so it can go to a text label being typed instead.
-        copy.toolTip = "Copy the image and close (Return or ⌘C)"
-        bar.addArrangedSubview(copy)
+        bar.addArrangedSubview(spacer)
+        if review == nil {
+            // Editing, then the ways out (drag, copy the path, save a copy), then Copy & Close.
+            bar.addArrangedSubview(DragOutButton(controller: self))
+            bar.addArrangedSubview(iconButton("doc.on.clipboard", "Copy file path (⇧⌘C), for terminals", #selector(copyPathClicked)))
+            let save = iconButton("square.and.arrow.down", "Save a copy as… (⌘S)", #selector(saveCopyClicked))
+            bar.addArrangedSubview(save)
+            bar.setCustomSpacing(12, after: save)
+            let copy = NSButton(title: "Copy & Close", target: self, action: #selector(copyClicked))
+            copy.bezelStyle = .rounded
+            copy.bezelColor = .controlAccentColor
+            // Return is handled in handleKey so it can go to a text label being typed instead.
+            copy.toolTip = "Copy the image and close (Return or ⌘C)"
+            bar.addArrangedSubview(copy)
+        } else {
+            let dimensions = NSTextField(labelWithString: "\(doc.image.width) × \(doc.image.height) px")
+            dimensions.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            dimensions.setAccessibilityLabel("Source dimensions, \(dimensions.stringValue)")
+            bar.addArrangedSubview(dimensions)
+        }
 
         let barBackground = NSVisualEffectView()
         barBackground.material = .titlebar
@@ -151,23 +162,44 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         bar.translatesAutoresizingMaskIntoConstraints = false
         barBackground.addSubview(bar)
 
-        status.textColor = .secondaryLabelColor
-        status.font = .systemFont(ofSize: 11)
+        let reviewing = review != nil
+        status.textColor = reviewing ? .labelColor : .secondaryLabelColor
+        status.font = .systemFont(ofSize: reviewing ? 13 : 11)
         status.lineBreakMode = .byTruncatingMiddle
         status.translatesAutoresizingMaskIntoConstraints = false
-        let hint = NSTextField(labelWithString: "Return or Esc copies and closes · ⌘Z undo")
+        let hint = NSTextField(labelWithString: reviewing ? "Esc to discard  ·  ⌘Return to confirm"
+            : "Return or Esc copies and closes · ⌘Z undo")
         hint.textColor = .secondaryLabelColor
         hint.font = .systemFont(ofSize: 11)
         hint.translatesAutoresizingMaskIntoConstraints = false
         hint.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let root = NSView()
+        let root = EditorBackground()
         let canvasHolder = NSView()
         canvasHolder.wantsLayer = true
         canvasHolder.layer?.backgroundColor = NSColor.underPageBackgroundColor.cgColor
         for v in [barBackground, canvasHolder] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
-        root.addSubview(status)
-        root.addSubview(hint)
+        let footer = NSStackView(views: [status, NSView(), hint])
+        footer.spacing = 12
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(footer)
+        if reviewing {
+            let discard = NSButton(title: "Discard", target: self, action: #selector(discardReview))
+            let confirm = NSButton(title: "Save & Copy", target: self, action: #selector(confirmReview))
+            confirm.isBordered = false
+            confirm.wantsLayer = true
+            confirm.layer?.cornerRadius = 6
+            confirm.attributedTitle = NSAttributedString(string: confirm.title, attributes: [
+                .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
+            confirm.widthAnchor.constraint(equalToConstant: 112).isActive = true
+            confirm.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            confirm.setAccessibilityHelp("Save and copy only the redacted image with Command Return")
+            discard.setAccessibilityHelp("Discard this capture with Escape")
+            footer.addArrangedSubview(discard)
+            footer.addArrangedSubview(confirm)
+            confirmButton = confirm
+        }
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         canvas.translatesAutoresizingMaskIntoConstraints = false
         canvasHolder.addSubview(canvas)
         NSLayoutConstraint.activate([
@@ -181,12 +213,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             canvasHolder.topAnchor.constraint(equalTo: barBackground.bottomAnchor),
             canvasHolder.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             canvasHolder.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            canvasHolder.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -24),
-            status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            status.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
-            status.trailingAnchor.constraint(lessThanOrEqualTo: hint.leadingAnchor, constant: -12),
-            hint.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            hint.centerYAnchor.constraint(equalTo: status.centerYAnchor),
+            canvasHolder.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: reviewing ? -48 : -24),
+            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            footer.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: reviewing ? -24 : -12),
+            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             canvas.topAnchor.constraint(equalTo: canvasHolder.topAnchor, constant: 12),
             canvas.bottomAnchor.constraint(equalTo: canvasHolder.bottomAnchor, constant: -12),
             canvas.leadingAnchor.constraint(equalTo: canvasHolder.leadingAnchor, constant: 12),
@@ -226,6 +256,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!, target: self,
                          action: action)
         b.bezelStyle = .texturedRounded
+        b.image = b.image?.withSymbolConfiguration(.init(paletteColors: [.labelColor]))
         b.toolTip = tip
         return b
     }
@@ -236,7 +267,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// key goes in each tool's accessibility description for VoiceOver.
     private func showToolKeys() {
         for (i, t) in Tool.allCases.enumerated() {
-            toolControl.image(forSegment: i)?.accessibilityDescription = "\(t.title) (\(settings.key(for: t).uppercased()))"
+            let label = "\(t.title) (\(settings.key(for: t).uppercased()))"
+            let icon = NSImage(systemSymbolName: t.symbol, accessibilityDescription: label)
+            let selected = icon?.withSymbolConfiguration(.init(paletteColors: [.linkColor]))
+            toolControl.setImage(canvas.tool == t ? selected : icon, forSegment: i)
         }
         if !toolTip.isHidden { showToolTip(toolControl.hovered, named: true) }
     }
@@ -244,6 +278,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     func select(tool: Tool) {
         canvas.tool = tool
         toolControl.selectedSegment = Tool.allCases.firstIndex(of: tool) ?? 0
+        showToolKeys()
     }
 
     func select(colorIndex i: Int) {
@@ -265,6 +300,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         undoButton.isEnabled = doc.canUndo
         redoButton.isEnabled = doc.canRedo
         window?.isDocumentEdited = doc.revision != savedRevision
+        if let review {
+            let ready = review.canConfirm(doc)
+            confirmButton?.isEnabled = ready
+            let blue = NSColor.systemBlue.blended(withFraction: 0.25, of: .black) ?? .systemBlue
+            confirmButton?.layer?.backgroundColor = (ready ? blue : NSColor.systemGray).cgColor
+            status.stringValue = ready ? "Nothing saved or copied. Check every detail."
+                : "Nothing saved or copied. Drag to redact."
+            return
+        }
         let where_ = ((savedCopy ?? fileURL).path as NSString).abbreviatingWithTildeInPath
         status.stringValue = !ownsFile && savedCopy == nil ? "Edits will be saved next to the original"
             : doc.revision != savedRevision ? "Unsaved edits · \(where_)" : "Saved to \(where_)"
@@ -287,6 +331,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         if canvas.isEditingText { return false }
         let chars = e.charactersIgnoringModifiers?.lowercased() ?? ""
         let mods = e.modifierFlags.intersection([.command, .shift, .option, .control])
+        if review != nil {
+            if e.keyCode == 36 || e.keyCode == 76 {
+                if mods == [.command] { confirmReview() }
+                return true
+            }
+            if e.keyCode == 53 { discardReview(); return true }
+        }
         switch (mods, chars) {
         case ([.command], "z"): canvas.undo(); return true
         case ([.command, .shift], "z"): canvas.redo(); return true
@@ -332,6 +383,52 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Output
 
+    @objc private func discardReview() {
+        guard isReviewing, let window, window.attachedSheet == nil else { return }
+        if !doc.isEdited { window.close(); return }
+        let alert = NSAlert()
+        alert.messageText = "Discard this capture and its edits?"
+        alert.informativeText = "Nothing will be saved or copied."
+        alert.addButton(withTitle: "Keep Editing")
+        alert.addButton(withTitle: "Discard")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertSecondButtonReturn { self?.window?.close() }
+        }
+    }
+
+    @objc private func confirmReview() {
+        guard let review, let window, window.attachedSheet == nil, !canvas.redactionPending else { return }
+        canvas.commitText()
+        do {
+            let result = try review.confirm(doc, pending: canvas.redactionPending, destination: settings.newCaptureURL(),
+                write: { png, url, options in
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try png.write(to: url, options: options)
+                }, copy: Output.copy(png:fileURL:))
+            switch result {
+            case .blocked: return
+            case .copied: window.close()
+            case .saved: retryCopy(result)
+            }
+        } catch {
+            Alerts.show("Couldn't save the redacted image. Your edits are still open.", error: error, in: window)
+        }
+    }
+
+    private func retryCopy(_ result: RedactionReview.Result) {
+        guard let window, case let .saved(url, _) = result else { return }
+        let alert = NSAlert()
+        alert.messageText = "Saved, but couldn't copy"
+        alert.informativeText = "The redacted image is at \(url.path)."
+        alert.addButton(withTitle: "Retry Copy")
+        alert.addButton(withTitle: "Close")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn, !result.retryCopy(Output.copy(png:fileURL:)) {
+                self?.retryCopy(result)
+            } else { self?.window?.close() }
+        }
+    }
+
     func flattened() -> CGImage? { Renderer.flatten(doc) }
 
     /// Where edits are saved: the capture itself, or a sibling copy for an opened file.
@@ -354,6 +451,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// Returns nil when the save failed; the user has been told and the window stays open.
     @discardableResult
     func saveEdits() -> URL? {
+        guard review == nil else { return nil }
         guard !canvas.redactionPending else { NSSound.beep(); return nil }
         canvas.commitText()
         guard doc.revision != savedRevision else { return savedCopy ?? fileURL }
@@ -406,6 +504,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Esc and the close button: discard unsaved edits only after asking.
     func closeAsking() {
+        guard review == nil else { return discardReview() }
         canvas.commitText()
         guard doc.revision != savedRevision, doc.isEdited || savedRevision != 0, let window else {
             finished = true
@@ -438,6 +537,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// ⌘⌫: a capture you didn't want goes to the Trash (recoverable). An opened image is never trashed;
     /// only Yapshot's edited copy of it is.
     func trashCapture() {
+        guard review == nil else { return discardReview() }
         canvas.commitText()
         guard let window else { return }
         let target = ownsFile ? fileURL : savedCopy
@@ -461,6 +561,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func saveCopy() {
+        guard review == nil else { return }
         guard !canvas.redactionPending else { NSSound.beep(); return }
         guard let window, let image = flattened() else { return }
         let panel = NSSavePanel()
@@ -475,12 +576,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if isReviewing { discardReview(); return false }
         if finished || doc.revision == savedRevision { return true }
         closeAsking()
         return false
     }
 
     func windowWillClose(_ notification: Notification) {
+        review?.discard()
         finished = true
         onClose?(self)
     }
@@ -587,6 +690,13 @@ final class HoverLabel: NSView {
     }
 }
 
+private final class EditorBackground: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+}
+
 final class EditorWindow: NSPanel {
     weak var controller: EditorWindowController?
     override func keyDown(with e: NSEvent) {
@@ -607,6 +717,7 @@ final class DragOutButton: NSButton, NSDraggingSource {
         self.controller = controller
         super.init(frame: .zero)
         image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "Drag the image out")
+        image = image?.withSymbolConfiguration(.init(paletteColors: [.labelColor]))
         bezelStyle = .texturedRounded
         toolTip = "Drag the image into another app"
     }

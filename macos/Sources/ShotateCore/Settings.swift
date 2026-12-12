@@ -36,11 +36,11 @@ public struct Settings: Equatable {
                                           isDirectory: true)
     public static let defaultVoiceFolder = URL(fileURLWithPath: NSHomeDirectory() + "/Music/Voice Notes", isDirectory: true)
     public static let defaultShortcut = "cmd+shift+s"
-    public static let actions = ["captureArea", "captureWindow", "captureScreen", "recordArea", "recordScreen", "recordApp",
+    public static let actions = ["captureRedact", "captureArea", "captureWindow", "captureScreen", "recordArea", "recordScreen", "recordApp",
                                  "voiceNote"]
     /// The record actions: pressed again while recording, any of them stops it.
     public static let recordActions: Set<String> = ["recordArea", "recordScreen", "recordApp"]
-    public static let defaultShortcuts = ["captureArea": defaultShortcut, "captureWindow": "",
+    public static let defaultShortcuts = ["captureRedact": "", "captureArea": defaultShortcut, "captureWindow": "",
                                           "captureScreen": "cmd+ctrl+shift+s", "recordArea": "cmd+shift+r",
                                           "recordScreen": "cmd+ctrl+shift+r", "recordApp": "cmd+shift+d",
                                           "voiceNote": "cmd+shift+m"]

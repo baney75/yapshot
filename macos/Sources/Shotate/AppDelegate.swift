@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var returnTo: NSRunningApplication?
     private var statusItem: NSStatusItem?
     private var hotkeys = Hotkeys()
+    private var recordingShortcut = false
     private var settingsWindow: SettingsWindowController?
     private var welcomeWindow: WelcomeWindowController?
     private var voiceNotesWindow: VoiceNotesWindowController?
@@ -26,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Shortcuts that registered (or failed) last time, so a conflict is reported once, not on every change.
     private var lastShortcuts: [String: String] = [:]
     private var lastCommands: [String: String] = [:]
-    static let actionTitles = ["captureArea": "Capture Area", "captureWindow": "Capture Window",
+    static let actionTitles = ["captureRedact": "Capture & Redact", "captureArea": "Capture Area", "captureWindow": "Capture Window",
                                "captureScreen": "Capture Full Screen", "recordArea": "Record Area",
                                "recordScreen": "Record Full Screen", "recordApp": "Record App",
                                "voiceNote": "Quick Voice Note"]
@@ -58,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = MainMenu.build(target: self)
         // While a shortcut is being recorded, global shortcuts step aside so the keys reach the recorder.
         ShortcutRecorder.onRecordingChange = { [weak self] recording in
+            self?.recordingShortcut = recording
             if recording { self?.hotkeys.removeAll() } else { self?.applySettings(save: false) }
         }
         // Quality and stereo picked in the Voice Notes window are saved in the config file.
@@ -94,6 +96,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// ⌘Q, logout and restarts: save what is open before quitting. A recording is stopped and its
     /// file finished first; cut off, the video wouldn't play.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if editors.contains(where: { $0.isReviewing }) {
+            let alert = NSAlert()
+            alert.messageText = "Discard unsaved captures and quit?"
+            alert.informativeText = "Captures waiting for redaction won't be saved or copied."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Discard and Quit")
+            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
         editors.forEach { $0.saveEdits() }
         // Recording, or stopped but still writing its stills and note: finish first.
         guard isRecording || Recording.isSaving else { return .terminateNow }
@@ -286,8 +296,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Alerts.show("Yapshot couldn't save its settings", error: error)
             }
         }
+        bindShortcuts()
+        if settings.showMenuBarIcon { installStatusItem() } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
+    private func bindShortcuts() {
         hotkeys.removeAll()
+        guard !recordingShortcut else { return }
+        let reviewing = editors.contains { $0.isReviewing }
         let actions: [String: () -> Void] = [
+            "captureRedact": { [weak self] in self?.captureRedact() },
             "captureArea": { [weak self] in self?.capture(.area) },
             "captureWindow": { [weak self] in self?.capture(.window) },
             "captureScreen": { [weak self] in self?.capture(.screen) },
@@ -308,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var mine: [Shortcut: String] = [:]
         for name in Settings.actions {
             guard let keys = settings.shortcuts[name], let s = Shortcut(keys), let action = actions[name] else { continue }
+            guard RedactionReview.allowsGlobal(s, reviewing: reviewing) else { continue }
             // Recording shortcuts stay free for other apps where Yapshot can't record.
             if Settings.recordActions.contains(name), !canRecord { continue }
             let changed = lastShortcuts[name] != keys
@@ -315,13 +337,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if changed { clashes.append("\(s.displayString) is set for both \(other) and \(Self.actionTitles[name] ?? name)") }
             } else if hotkeys.register(s, action) {
                 mine[s] = Self.actionTitles[name] ?? name
-            } else if changed {
-                report("\(name)=\(keys)", s)
+            } else {
+                // Even a failed registration must not let quick capture take the review keys.
+                if name == "captureRedact" { mine[s] = Self.actionTitles[name] }
+                if changed { report("\(name)=\(keys)", s) }
             }
         }
         lastShortcuts = settings.shortcuts
         for (keys, command) in settings.commandHotkeys.sorted(by: { $0.key < $1.key }) {
             guard let s = Shortcut(keys) else { NSLog("Yapshot: bad shortcut %@", keys); continue }
+            guard RedactionReview.allowsGlobal(s, reviewing: reviewing) else { continue }
             let changed = lastCommands[keys] != command
             if let other = mine[s] {
                 if changed { clashes.append("\(s.displayString) is set for both \(other) and the command “\(command)”") }
@@ -341,10 +366,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Alerts.show("Two Yapshot shortcuts use the same keys",
                         clashes.joined(separator: ".\n") + ". Only the first works. Change one in Yapshot Settings.")
         }
-        if settings.showMenuBarIcon { installStatusItem() } else if let item = statusItem {
-            NSStatusBar.system.removeStatusItem(item)
-            statusItem = nil
-        }
     }
 
     /// Runs a user-configured command through the login shell, so PATH matches a terminal.
@@ -357,7 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Capture and open
 
-    func capture(_ mode: CaptureMode) {
+    func capture(_ mode: CaptureMode, redactFirst: Bool = false) {
         // Pressing a capture shortcut while the fullscreen picker is up cancels and closes it.
         if Picker.cancelCurrent(reason: .hotkey) { return }
         guard !capturing else { return }
@@ -365,6 +386,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if isRecording, mode != .screen { return NSSound.beep() }
         guard ScreenRecording.isGranted else { showWelcome(); return }
         capturing = true
+        if redactFirst {
+            // The ordinary route can fall back to a file-backed capture.
+            guard #available(macOS 14, *) else {
+                capturing = false
+                return Alerts.show("Capture & Redact requires macOS 14 or later", "Nothing was captured.")
+            }
+            return NativeCapture.run(.area) { [weak self] result in
+                guard let self else { return }
+                self.capturing = false
+                switch result {
+                case .cancelled: break
+                case .failed: Alerts.show("Capture failed", "Nothing saved or copied. Try Capture & Redact again.")
+                case let .image(image, dpi):
+                    self.edit(Document(image: image, dpi: dpi), fileURL: self.settings.saveFolder,
+                              ownsFile: false, review: true)
+                }
+            }
+        }
         Capture.run(mode) { [weak self] shot in
             guard let self else { return }
             self.capturing = false
@@ -503,15 +542,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Yapshot lives in the menu bar only: no Dock icon, even while an editor is open. The editor
     /// window activates the app to take keyboard focus, and the hidden main menu still routes ⌘V,
     /// ⌘A and friends to text labels.
-    private func edit(_ doc: Document, fileURL: URL, ownsFile: Bool, capturePNG: Data? = nil) {
+    private func edit(_ doc: Document, fileURL: URL, ownsFile: Bool, capturePNG: Data? = nil, review: Bool = false) {
         let editor = EditorWindowController(document: doc, fileURL: fileURL, ownsFile: ownsFile, capturePNG: capturePNG,
-                                            settings: settings)
+                                            settings: settings, review: review)
         editor.onClose = { [weak self] e in
             self?.editors.removeAll { $0 === e }
+            if review { self?.bindShortcuts() }
             // Let the window finish closing before checking what else is still open.
             DispatchQueue.main.async { self?.returnFocusIfDone() }
         }
         editors.append(editor)
+        if review { bindShortcuts() }
         editor.present()
     }
 
@@ -620,7 +661,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         func item(_ title: String, _ action: Selector, shortcut name: String) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            if let s = settings.shortcuts[name].flatMap(Shortcut.init), s.key.count == 1 {
+            if let s = settings.shortcut(name), s.key.count == 1,
+               name == "captureRedact" || s != settings.shortcut("captureRedact") {
                 // Shown, not bound: the global hotkey does the work.
                 i.keyEquivalent = s.key
                 i.keyEquivalentModifierMask = s.modifierFlags
@@ -634,6 +676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                item("Record App and Its Log…", #selector(recordApp), shortcut: "recordApp")]
             : [NSMenuItem]()
         for i in [item("Capture Area", #selector(captureArea), shortcut: "captureArea"),
+                  item("Capture & Redact", #selector(captureRedact), shortcut: "captureRedact"),
                   item("Capture Window", #selector(captureWindow), shortcut: "captureWindow"),
                   item("Capture Full Screen", #selector(captureScreen), shortcut: "captureScreen")]
                   + record + [
@@ -718,6 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applySettings()
     }
 
+    @objc func captureRedact() { capture(.area, redactFirst: true) }
     @objc func captureArea() { capture(.area) }
     @objc func captureWindow() { capture(.window) }
     @objc func captureScreen() { capture(.screen) }
