@@ -121,6 +121,10 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 | | | | ⌘S | Save a copy elsewhere |
 | | | | ⌘⌫ | Move the capture to the Trash |
 
+On a Mac, press **H** and drag across a line of text or down a column. Hold **Shift** to keep
+a sweep horizontal. Drag corner to corner to highlight a rectangle. Use **[** and **]** to change
+the thickness of the selected highlight.
+
 On Windows and Linux, use Ctrl where this table shows ⌘ (Ctrl+Backspace moves a capture to the
 Trash, Ctrl+Y also redoes). Tool letters can be changed in Settings or the
 [config file](#configuration).

@@ -237,7 +237,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         let t = Tool.allCases[i]
-        toolTip.set(title: named ? t.title : nil, key: settings.key(for: t).uppercased())
+        let name = t == .highlight ? "Highlight a line or area. Shift locks horizontally." : t.title
+        toolTip.set(title: named ? name : nil, key: settings.key(for: t).uppercased())
         if !named {
             nameTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
                 guard let self, self.toolControl.hovered == i else { return }
@@ -266,8 +267,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// The hover label shows each tool's key; a system tooltip too would show a second popup. The
     /// key goes in each tool's accessibility description for VoiceOver.
     private func showToolKeys() {
+        let keys = settings.resolvedToolKeys
+        let labels = Tool.allCases.map { "\($0.title) (\((keys[$0] ?? $0.rawValue).uppercased()))" }
+        canvas.setAccessibilityHelp("Draw with the selected tool. \(labels.joined(separator: ", ")). "
+            + "Drag across a line to highlight it. Shift locks horizontally. Delete removes the selected mark.")
         for (i, t) in Tool.allCases.enumerated() {
-            let label = "\(t.title) (\(settings.key(for: t).uppercased()))"
+            let label = labels[i]
             let icon = NSImage(systemSymbolName: t.symbol, accessibilityDescription: label)
             let selected = icon?.withSymbolConfiguration(.init(paletteColors: [.linkColor]))
             toolControl.setImage(canvas.tool == t ? selected : icon, forSegment: i)
@@ -295,7 +300,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         sizeControl.selectedSegment = size.rawValue - 1
     }
 
+    private var displayedSize: StrokeSize {
+        if let selected = canvas.selectedMark, selected.tool == .highlight { return selected.size }
+        return canvas.size
+    }
+
     private func refresh() {
+        sizeControl.selectedSegment = displayedSize.rawValue - 1
         deleteButton.isEnabled = canvas.hasSelection
         undoButton.isEnabled = doc.canUndo
         redoButton.isEnabled = doc.canRedo
@@ -376,8 +387,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if let t = settings.tool(forKey: chars) { select(tool: t); return true }
         if let n = Int(chars), (1...RGBA.palette.count).contains(n) { select(colorIndex: n - 1); return true }
-        if chars == "[" { select(size: StrokeSize(rawValue: max(1, canvas.size.rawValue - 1))!); return true }
-        if chars == "]" { select(size: StrokeSize(rawValue: min(3, canvas.size.rawValue + 1))!); return true }
+        if chars == "[" { select(size: StrokeSize(rawValue: max(1, displayedSize.rawValue - 1))!); return true }
+        if chars == "]" { select(size: StrokeSize(rawValue: min(3, displayedSize.rawValue + 1))!); return true }
         return false
     }
 
