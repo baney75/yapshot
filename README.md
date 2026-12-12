@@ -70,7 +70,11 @@ have the same tools and update themselves the same way, but may have rough edges
 3. **Press Return.** The image is on your clipboard, ready to paste into Slack, Mail, a pull request
    or a terminal, and a copy is saved to your Pictures/Screenshots folder.
 
-Captures are saved and copied the moment you take them, so closing the editor never loses anything.
+Ordinary capture saves immediately and copies by default. For sensitive images on macOS 14 or later,
+choose **Capture & Redact** in the menu bar. Drag an area or press Space to pick a window. Drag over
+each detail to hide it, then check the whole image. **Save & Copy** (⌘Return) requires at least one
+black bar and exports only the flattened image. Until then nothing is saved or copied. Esc discards
+the capture. You can assign a shortcut in Settings. If two actions share it, Capture & Redact wins.
 
 ## Features
 
@@ -206,6 +210,7 @@ moment the file is saved, so there is nothing to restart. Settings from earlier 
   "checkForUpdates": true,
   "shortcuts": {
     "captureArea": "cmd+shift+s",
+    "captureRedact": "",
     "captureWindow": "ctrl+shift+2",
     "captureScreen": "cmd+ctrl+shift+s",
     "recordArea": "cmd+shift+r",
@@ -231,7 +236,7 @@ moment the file is saved, so there is nothing to restart. Settings from earlier 
 | `saveFolder` | Where captures are saved. `~` works. Settings offers Pictures › Screenshots, Desktop, Downloads or any folder. |
 | `copyOnCapture` | Put every capture on the clipboard as soon as it's taken. |
 | `showMenuBarIcon` | Show the menu bar icon. URLs and shortcuts work either way. |
-| `shortcuts` | Global shortcuts for `captureArea`, `captureWindow`, `captureScreen`, and on macOS 15 `recordArea`, `recordScreen` and `recordApp` (any record shortcut again stops recording), and on macOS `voiceNote`. An empty string turns one off. A shortcut added in a new version starts off if your file already uses its keys. |
+| `shortcuts` | Global shortcuts for `captureArea`, `captureRedact` (macOS 14 or later), `captureWindow`, `captureScreen`, and on macOS 15 `recordArea`, `recordScreen` and `recordApp` (any record shortcut again stops recording), and on macOS `voiceNote`. An empty string turns one off. A shortcut added in a new version starts off if your file already uses its keys. |
 | `commands` | Extra global shortcuts that run a shell command in your login shell. |
 | `voiceFolder` | macOS: where voice notes are saved. `~` works. |
 | `voiceQuality` | macOS: `aac`, `alac` (Apple Lossless) or `wav`. |
