@@ -857,7 +857,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if m.brush != nil {
             var copy = m
             copy.size = size
-            return copy
+            return copy.rect.isEmpty ? m : copy
         }
         let axis = highlights.active[m.id] ?? Highlight.Axis(m)
         highlights.active[m.id] = axis
@@ -868,7 +868,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         size = s
         guard let old = selectedMark else { return }
         var m = old.tool == .highlight ? resizedHighlight(old, to: s) : old
-        m.size = s
+        if m.tool != .highlight { m.size = s }
         if m.tool == .text {
             // A preset replaces a hand-set size, and the wrap width scales with it.
             m.fontSize = nil

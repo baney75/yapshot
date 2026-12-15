@@ -64,7 +64,14 @@ extension ShotateCoreTests {
     @MainActor func testEditorGesturesAndTextMenu() async throws {
         _ = NSApplication.shared
         let doc = Document(image: solidImage(1600, 1200, gray: 1))
-        let canvas = CanvasView(document: doc)
+        let controller = EditorWindowController(document: doc, fileURL: URL(fileURLWithPath: "/tmp/fixture.png"),
+                                                ownsFile: false, settings: Settings())
+        let canvas = controller.canvas
+        canvas.removeFromSuperview()
+        func key(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags) -> Bool {
+            controller.handleKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 1,
+                windowNumber: 0, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!)
+        }
         canvas.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         func mouse(_ type: NSEvent.EventType, _ x: Int, _ y: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: canvas.viewPoint(CGPoint(x: x, y: y)), modifierFlags: flags,
@@ -81,7 +88,7 @@ extension ShotateCoreTests {
         XCTAssertEqual(doc.marks[1].rect.height, 20, accuracy: 0.01)
         XCTAssertEqual(doc.marks[2].rect.height, 200, accuracy: 0.01)
         let x = doc.marks[2].start.x
-        canvas.nudgeSelection(dx: 1, dy: 0, pixels: true)
+        XCTAssertTrue(key(124, "", .option))
         XCTAssertEqual(doc.marks[2].start.x, x + 1)
         func choose(_ title: String, _ x: Int, _ y: Int) throws {
             let menu = try XCTUnwrap(canvas.menu(for: mouse(.rightMouseDown, x, y)))
@@ -100,5 +107,24 @@ extension ShotateCoreTests {
         XCTAssertGreaterThan(pixel(plain, 505, 790).1, pixel(filled, 505, 790).1)
         canvas.undo()
         XCTAssertEqual(doc.marks.last?.plainText, false)
+        let arrow = Mark(tool: .arrow, color: canvas.color, start: CGPoint(x: 500, y: 500), end: CGPoint(x: 800, y: 500))
+        doc.add(arrow)
+        try choose("Label Arrow", 650, 500)
+        try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextView }.first).string = "Here"
+        canvas.commitText()
+        XCTAssertTrue(key(15, "r", .option))
+        XCTAssertEqual(doc.marks.last?.end, arrow.start)
+        try choose("Edit Arrow Label", 650, 500)
+        try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextView }.first).string = ""
+        canvas.commitText()
+        XCTAssertEqual(doc.marks.last?.text, "")
+        canvas.undo()
+        XCTAssertEqual(doc.marks.last?.text, "Here")
+        canvas.size = .thick
+        canvas.mouseDown(with: mouse(.leftMouseDown, -9, 200))
+        canvas.mouseUp(with: mouse(.leftMouseUp, -9, 700))
+        canvas.applySizeToSelection(.thin)
+        XCTAssertEqual(doc.marks.last?.size, .thick)
+        XCTAssertFalse(try XCTUnwrap(doc.marks.last).rect.isEmpty)
     }
 }
