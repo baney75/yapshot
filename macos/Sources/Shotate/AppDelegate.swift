@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The last other app you were in, to get focus back when the last editor closes.
     private var returnTo: NSRunningApplication?
     private var statusItem: NSStatusItem?
-    private var phone: PhoneCapture?
+    var phone: PhoneCapture?
     private var hotkeys = Hotkeys()
     private var recordingShortcut = false
     private var settingsWindow: SettingsWindowController?
@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quitAfterRecording = true
         DispatchQueue.main.async {
             self.phone?.stop()
-            if self.isRecording { self.stopRecording() }
+            self.stopRecording()
         }
         return .terminateLater
     }
@@ -495,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// started one): starting another would orphan it.
     @discardableResult
     func startRecording(_ target: RecordTarget, to file: URL? = nil, byAgent: Bool = false) -> Bool {
+        guard !quitAfterRecording else { return false }
         guard !isRecording, !Recording.isSaving else {
             if !byAgent {
                 Alerts.show(isRecording ? "Yapshot is already recording" : "Yapshot is still saving the last recording",

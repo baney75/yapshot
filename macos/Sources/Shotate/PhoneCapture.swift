@@ -39,8 +39,8 @@ final class PhoneCapture: NSObject {
     }
 
     func startupExpired() {
-        guard phase == .connecting || phase == .starting else { return }
-        interrupted("The iPhone camera did not respond. Lock your iPhone and try again.")
+        guard phase == .connecting || phase == .starting || phase == .cancelling else { return }
+        finish(error: phase == .cancelling ? failure : "The iPhone camera did not respond. Lock your iPhone and try again.")
     }
 
     fileprivate func interrupted(_ reason: String) { failure = reason; stop() }
@@ -94,8 +94,8 @@ final class PhoneCapture: NSObject {
 
     func finish(_ result: Result? = nil, error: String? = nil) {
         guard phase != .finished else { return }
+        camera.close(discard: phase == .starting || phase == .cancelling)
         phase = .finished
-        camera.close()
         if let badge { NSStatusBar.system.removeStatusItem(badge) }
         var message = error
         if let result, error == nil {
@@ -119,6 +119,7 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
     private weak var owner: PhoneCapture?
     private let cancellation = Progress(totalUnitCount: 1)
     private var disconnect: NSObjectProtocol?
+    private var staging: URL?
 
     func start(owner: PhoneCapture, folder: URL?) {
         self.owner = owner
@@ -160,6 +161,7 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
                 guard session.isRunning else { return fail("Can't start the iPhone camera.") }
                 if let folder, let movie, !cancellation.isCancelled {
                     let temp = folder.appendingPathComponent(".\(UUID().uuidString).mov")
+                    staging = temp
                     DispatchQueue.main.async {
                         self.owner?.beginMovie {
                             Self.queue.async { movie.startRecording(to: temp, recordingDelegate: self) }
@@ -172,14 +174,21 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
 
     func stopMovie() { Self.queue.async { if self.movie?.isRecording == true { self.movie?.stopRecording() } } }
 
-    func close() {
+    func close(discard: Bool) {
         cancellation.cancel()
         Self.queue.async { [self] in
             if let disconnect { NotificationCenter.default.removeObserver(disconnect) }
             session?.stopRunning()
+            if discard, let staging { Self.discard(staging) }
             session = nil
             movie = nil
         }
+    }
+
+    private static func discard(_ file: URL) {
+        do { try FileManager.default.removeItem(at: file) }
+        catch CocoaError.fileNoSuchFile { return }
+        catch { NSLog("Yapshot couldn't remove a cancelled video: %@", error.localizedDescription) }
     }
 
     private func fail(_ message: String) {
@@ -198,7 +207,10 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL,
                     from connections: [AVCaptureConnection], error: Error?) {
-        DispatchQueue.main.async { self.owner?.movieFinished(url, error: error) }
+        DispatchQueue.main.async {
+            if self.cancellation.isCancelled { Self.discard(url) }
+            else { self.owner?.movieFinished(url, error: error) }
+        }
     }
 }
 

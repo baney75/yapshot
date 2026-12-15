@@ -27,12 +27,28 @@ final class PhoneCaptureTests: XCTestCase {
         stale.representedObject = first
         first.stop()
         let next = PhoneCapture(video: true, clipboard: board) { messages.append($0) }
-        let url = URL(fileURLWithPath: "/tmp/incomplete.mov")
-        AppDelegate().stopPhoneVideo(stale)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = AppDelegate()
+        app.phone = next
+        app.stopPhoneVideo(stale)
         first.finish(.movie(url))
-        next.finish(.movie(url), error: "Disconnected")
-        XCTAssertEqual(messages, [nil, "Disconnected"])
+        let failure = CocoaError(.fileWriteUnknown)
+        next.movieFinished(url, error: failure)
+        XCTAssertEqual(messages, [nil, failure.localizedDescription])
         XCTAssertEqual(board.string(forType: .string), "keep")
+    }
+
+    @MainActor func testStalledStartReleasesCaptureAndQuitRejectsLatePicker() async throws {
+        let app = AppDelegate()
+        var completed = 0
+        let capture = PhoneCapture(video: true) { _ in completed += 1 }
+        app.phone = capture
+        capture.beginMovie {}
+        XCTAssertEqual(app.applicationShouldTerminate(NSApplication.shared), .terminateLater)
+        capture.startupExpired()
+        XCTAssertEqual(completed, 1)
+        let screen = try XCTUnwrap(NSScreen.main)
+        XCTAssertFalse(app.startRecording(.screen(screen), to: FileManager.default.temporaryDirectory, byAgent: true))
     }
 
     @MainActor func testStopDuringStartAndDelayedFinalization() async throws {
