@@ -1,6 +1,6 @@
 ---
 name: yapshot
-description: Use when you need a screenshot, annotated docs image, screen recording, GIF or MP4 of a Mac app, or a debug recording (video plus the app's logs) to diagnose a bug, through the `yapshot` command. Also use when the user pastes a Yapshot "screen recording with debug logs" note.
+description: Use to request an iPhone photo, silent video or voice note, read shared clipboard history, annotate a local image headlessly, or make a screenshot, screen recording, GIF or MP4 of a Mac app, or a debug recording (video plus the app's logs) to diagnose a bug, through the `yapshot` command. Also use when the user pastes a Yapshot "screen recording with debug logs" note.
 ---
 # Yapshot
 
@@ -8,12 +8,28 @@ Yapshot is the menu bar screenshot and recording app on this Mac. The `yapshot` 
 drives it and prints one JSON object per call, with `"error"` and exit 1 on failure. Read the
 JSON. A file path in it is proof only after you open the file.
 
-## 0. Check it can be driven
-`yapshot status`. You need `"running": true`, `"agentControl": true` and `"screenRecording": true`.
-- `agentControl` false: ask the user to turn on **Let Agents Control Yapshot** in the menu bar
-  icon's menu. Don't edit their config to turn it on yourself.
-- `screenRecording` false: the user has to allow it (`open yapshot://welcome`). You can't.
-- Command not found: `~/Applications/Yapshot.app/Contents/Resources/bin/yapshot`.
+## Choose the least access needed
+
+- Local files. `annotate` and `export` run without the app or capture permissions. For annotation, go straight to section 3.
+- App actions. Run `yapshot status`. For capture, media requests or history, check `running` and `agentControl`. If needed, ask the user to open Yapshot and enable **Let Agents Control Yapshot** in its menu. Never enable it for them.
+- Screen capture. Check `screenRecording` for screenshots and screen recordings. The user grants that permission in setup (`open yapshot://welcome`).
+- Command missing. Use `~/Applications/Yapshot.app/Contents/Resources/bin/yapshot`.
+
+### Invite the user to capture media
+
+Choose one request for the task. The user opens the preview or Voice Notes and decides whether to take a photo or start and stop recording.
+
+```sh
+yapshot request photo --message "Show the part number"
+yapshot request video --message "Show how the hinge moves"
+yapshot request audio --message "Read the first sentence"
+```
+
+Success means the invitation appeared. Wait for the user to share the result. Video is silent. For a voice note, the user can choose **Copy Audio**.
+
+### Use shared clipboard history
+
+Saving and agent sharing both start off under **Clipboard History**. Leave those choices to the user. When sharing is enabled and the task calls for it, `yapshot history list` returns item IDs, types and dates. Confirm the intended item with the user, then run `yapshot history get ID` to get its path. The newest item could be unrelated. Use `yapshot history copy ID` only when asked to replace the clipboard. An original media file can move or disappear.
 
 ## 1. Find the target
 `yapshot windows` lists on-screen windows frontmost first: `id`, `pid`, `app`, `bundleID`, `title`,
@@ -31,6 +47,15 @@ it off unless the user asks, since it replaces what they copied. `--edit` opens 
 for the user.
 
 ## 3. Annotate for docs
+
+For a freehand highlight and plain text, run this on a local image at least 300 by 180 pixels.
+
+```sh
+yapshot annotate input.png output.png --json '[{"tool":"highlight","points":[[24,64],[92,60],[155,68]]},{"tool":"text","at":[24,105],"text":"Look here","plain":true}]'
+```
+
+Use `--marks -` for JSON on stdin or `--marks marks.json` for a file.
+
 Write marks as JSON in image pixels from the top left. A screen point `(px, py)` from `windows`
 or Cua lands at `((px - frame.x) * scale, (py - frame.y) * scale)` in a window capture. Then:
 ```

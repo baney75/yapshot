@@ -1,9 +1,8 @@
 # Yapshot for coding agents
 
-The `yapshot` command lets a coding agent (or a script) take screenshots, record the screen,
-annotate images for docs and export GIFs and MP4s, all through the running Yapshot app, which
-holds the Screen Recording permission. Every command prints one JSON object; failures print
-`{"error": "..."}` and exit 1.
+Use `yapshot` to annotate local images, export GIFs and MP4s, capture the screen,
+invite the user to take a photo or record media, and retrieve shared clipboard items.
+The CLI prints JSON and exits with status 1 on failure.
 
 ## Turn it on
 
@@ -11,11 +10,12 @@ holds the Screen Recording permission. Every command prints one JSON object; fai
    `shotate`, the old name, which still works the same) and puts
    the `yapshot` skill in `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills` where those
    folders exist. Anything already there that isn't Yapshot's link is left alone.
-2. In the menu bar icon's menu, turn on **Let Agents Control Yapshot** (or set
-   `"agentControl": true` in `~/.config/yapshot/config.json`).
-3. `yapshot status` should show `"agentControl": true` and `"screenRecording": true`.
+2. For app actions, the user can enable **Let Agents Control Yapshot** in the menu bar.
+3. Check `yapshot status` for the permissions your task needs.
 
-`status` works with agent control off; everything else is refused.
+`status`, local annotation and export work with agent control off. Screen Recording
+permission applies to screen captures and screen recordings. Media invitations need
+agent control. History also requires the user to enable saving and agent sharing.
 
 ## Commands
 
