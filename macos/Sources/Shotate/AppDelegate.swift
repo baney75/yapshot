@@ -717,6 +717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   agentControlItem(),
                   // Settings, then the app itself, then Quit on its own, as menu bar apps group them.
                   .separator(),
+                  NSMenuItem(title: "Change Shortcuts…", action: #selector(changeShortcuts), keyEquivalent: ""),
                   NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ","),
                   NSMenuItem(title: "Edit Config File…", action: #selector(openConfig), keyEquivalent: ""),
                   .separator(),
@@ -892,6 +893,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func showWelcome() {
         if welcomeWindow == nil { welcomeWindow = WelcomeWindowController(app: self) }
         welcomeWindow?.present()
+    }
+
+    @objc func changeShortcuts() {
+        if settingsWindow == nil { settingsWindow = SettingsWindowController(app: self) }
+        settingsWindow?.present(shortcuts: true)
     }
 
     @objc func showSettings() {
