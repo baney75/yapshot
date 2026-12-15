@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return p
     }()
 
+    lazy var history = ClipboardHistory()
     private var agent: AgentControl?
     /// The recording in progress was started by `yapshot record`: its result goes to the agent,
     /// not the clipboard.
@@ -92,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if PermissionSetup.shouldPresent(onboarded: UserDefaults.standard.bool(forKey: "onboarded"),
                                          arguments: args, resumedGrant: WelcomeWindowController.shouldResume()) {
             showWelcome()
-        }
+        } else { history.offerSetup() }
     }
 
     /// ⌘Q, logout and restarts: save what is open before quitting. A recording is stopped and its
@@ -710,6 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   NSMenuItem(title: "Open Image…", action: #selector(openImagePanel), keyEquivalent: ""),
                   NSMenuItem(title: "Open Screenshots Folder", action: #selector(openFolder), keyEquivalent: ""),
                   .separator(),
+                  history.menuItem(),
                   choosePasteItem(),
                   agentControlItem(),
                   // Settings, then the app itself, then Quit on its own, as menu bar apps group them.
