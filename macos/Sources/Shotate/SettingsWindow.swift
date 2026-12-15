@@ -32,7 +32,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func present() {
+    func present(shortcuts: Bool = false) {
+        if shortcuts, let tabs = window?.contentViewController as? NSTabViewController,
+           let index = panes.firstIndex(where: { $0 is ShortcutsPane }) {
+            tabs.selectedTabViewItemIndex = index
+        }
         reload()
         NSApp.activate(ignoringOtherApps: true)
         if window?.isVisible != true { window?.center() }
@@ -320,6 +324,44 @@ final class GeneralPane: SettingsPane {
 
 final class ShortcutsPane: SettingsPane {
     private var recorders: [String: ShortcutRecorder] = [:]
+    private var resets: [String: NSButton] = [:]
+    private let feedback = NSTextField(wrappingLabelWithString: "")
+
+    static func conflict(_ value: String, for name: String, settings: Settings,
+                         available: (Shortcut) -> Bool = Hotkeys.available) -> String? {
+        guard !value.isEmpty else { return nil }
+        guard let key = Shortcut(value) else { return "Choose a key and at least one modifier." }
+        if settings.shortcut(name) == key { return nil }
+        if let other = Settings.actions.first(where: { $0 != name && settings.shortcut($0) == key }) {
+            return "\(key.displayString) is used by \(AppDelegate.actionTitles[other] ?? other)."
+        }
+        if settings.commandHotkeys.keys.contains(where: { Shortcut($0) == key }) {
+            return "\(key.displayString) is assigned in Commands."
+        }
+        return available(key) ? nil : "\(key.displayString) is unavailable on this Mac."
+    }
+
+    private func change(_ value: String, for name: String) {
+        guard let app else { return }
+        if let reason = Self.conflict(value, for: name, settings: app.settings) {
+            feedback.stringValue = reason + " Pick another shortcut."
+            feedback.textColor = .systemRed
+        } else {
+            apply { $0.shortcuts[name] = value }
+            describeKeys()
+        }
+        reload()
+    }
+
+    private func describeKeys() {
+        feedback.textColor = .secondaryLabelColor
+        feedback.stringValue = "Click a shortcut and press new keys. Esc cancels, Delete clears, and the curved arrow restores the default."
+    }
+
+    @objc private func resetShortcut(_ button: NSButton) {
+        guard let name = resets.first(where: { $0.value === button })?.key else { return }
+        change(Settings.defaultShortcuts[name] ?? "", for: name)
+    }
     private var toolFields: [Tool: NSTextField] = [:]
 
     init(app: AppDelegate) { super.init(app: app, title: "Shortcuts", symbol: "command") }
@@ -335,9 +377,14 @@ final class ShortcutsPane: SettingsPane {
                            + [("voiceNote", "Quick voice note:"), ("phonePhoto", "iPhone photo preview:"),
                               ("phoneVideo", "iPhone video preview:")]).map { name, title in
             let r = ShortcutRecorder(value: app?.settings.shortcuts[name] ?? "")
-            r.onChange = { [weak self] v in self?.apply { $0.shortcuts[name] = v } }
+            r.onChange = { [weak self] v in self?.change(v, for: name) }
             recorders[name] = r
-            return (title, r)
+            let reset = NSButton(image: NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "Restore \(AppDelegate.actionTitles[name] ?? name)")!,
+                                 target: self, action: #selector(resetShortcut(_:)))
+            reset.isBordered = false
+            reset.toolTip = "Restore default (\(Settings.defaultShortcuts[name].flatMap(Shortcut.init)?.displayString ?? "Off"))"
+            resets[name] = reset
+            return (title, NSStackView(views: [r, reset]))
         })
 
         let tools = NSGridView(numberOfColumns: 6, rows: 0)
@@ -369,13 +416,13 @@ final class ShortcutsPane: SettingsPane {
             tools.addRow(with: cells)
         }
 
+        describeKeys()
+        feedback.font = .systemFont(ofSize: 12)
+        feedback.preferredMaxLayoutWidth = 480
         return [
             heading("Global shortcuts"),
-            global,
-            note("Click a shortcut, then press the keys. Delete or the ✕ turns it off. These work from any app."
-                 + (record.isEmpty ? "" : " Press a screen recording shortcut again to stop and save. Recording an app "
-                    + "copies what it logged while recording, ready to paste; the video and the log are saved together.")
-                 + " Repeat the voice note shortcut to stop and copy. The iPhone shortcuts open a preview."),
+            global, feedback,
+            note("iPhone shortcuts open a preview. Click Take Photo or Record, then Stop for video. Repeat a screen or voice shortcut to stop recording."),
             separator(),
             heading("Editor tool keys"),
             tools,
@@ -386,7 +433,10 @@ final class ShortcutsPane: SettingsPane {
 
     override func reload() {
         guard let s = app?.settings else { return }
-        for (name, r) in recorders { r.value = s.shortcuts[name] ?? "" }
+        for (name, r) in recorders {
+            r.value = s.shortcuts[name] ?? ""
+            resets[name]?.isEnabled = s.shortcut(name) != Settings.defaultShortcuts[name].flatMap(Shortcut.init)
+        }
         for (t, f) in toolFields where f.currentEditor() == nil { f.stringValue = s.key(for: t).uppercased() }
     }
 

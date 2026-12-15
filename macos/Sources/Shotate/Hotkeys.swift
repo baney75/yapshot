@@ -115,23 +115,31 @@ final class Hotkeys {
     /// Returns false when another app already owns the shortcut.
     @discardableResult
     func register(_ shortcut: Shortcut, _ action: @escaping () -> Void) -> Bool {
-        guard let code = Hotkeys.keyCodes[shortcut.key] else { return false }
+        let id = UInt32(actions.count + 1)
+        guard let ref = Self.claim(shortcut, id: id) else { return false }
+        refs.append(ref)
+        actions[id] = action
+        return true
+    }
+
+    /// A temporary registration checks the same physical key and modifiers as the real action.
+    static func available(_ shortcut: Shortcut) -> Bool {
+        guard let ref = claim(shortcut, id: 0) else { return false }
+        UnregisterEventHotKey(ref)
+        return true
+    }
+
+    private static func claim(_ shortcut: Shortcut, id: UInt32) -> EventHotKeyRef? {
+        guard let code = keyCodes[shortcut.key] else { return nil }
         var mods = 0
         if shortcut.modifiers.contains(.cmd) { mods |= cmdKey }
         if shortcut.modifiers.contains(.shift) { mods |= shiftKey }
         if shortcut.modifiers.contains(.option) { mods |= optionKey }
         if shortcut.modifiers.contains(.control) { mods |= controlKey }
-        let id = UInt32(actions.count + 1)
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(UInt32(code), UInt32(mods), EventHotKeyID(signature: OSType(0x534E4150), id: id),
                                          GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr, let ref else {
-            NSLog("Yapshot: shortcut %@ is taken (status %d)", shortcut.key, status)
-            return false
-        }
-        refs.append(ref)
-        actions[id] = action
-        return true
+        return status == noErr ? ref : nil
     }
 
     static let keyCodes: [String: Int] = {
