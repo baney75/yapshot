@@ -213,6 +213,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         icon.dismiss()
         UserDefaults.standard.removeObject(forKey: Self.resumeKey)
         UserDefaults.standard.set(true, forKey: "onboarded")
+        app?.history.offerSetup()
     }
 }
 

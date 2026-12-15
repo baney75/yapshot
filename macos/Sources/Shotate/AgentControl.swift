@@ -55,6 +55,9 @@ final class AgentControl: NSObject {
             return fail(id, "Agent control is off. Turn on \"Let Agents Control Yapshot\" in the menu bar icon's menu, "
                 + "or set \"agentControl\": true in ~/.config/yapshot/config.json.")
         }
+        if command == "history" {
+            return reply(id, app.history.agent(r["action"] as? String ?? "", id: r["id"] as? String, control: app.settings.agentControl))
+        }
         // The picker is up for the user: an agent capture would catch it, and a recording would
         // collide with the one the user is about to start.
         guard !app.capturing || command == "open" || command == "stop" else {
