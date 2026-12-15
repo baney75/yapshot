@@ -70,6 +70,7 @@ final class ClipboardHistoryTests: XCTestCase {
         board.clearContents()
         board.setString("first", forType: .string)
         h.finish()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 2)
         let original = try XCTUnwrap(h.clips.first)
         let index = root.appendingPathComponent("index.json")
         try FileManager.default.removeItem(at: index)
@@ -88,6 +89,40 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "first")
         reopened.clear()
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    @MainActor func testClearPreservesUnownedFilesAndContinuesPastFailures() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let board = NSPasteboard.withUniqueName()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: root)
+        }
+        var attempts = 0
+        let h = ClipboardHistory(board: board, defaults: defaults, root: root) { url in
+            attempts += 1
+            return attempts > 1 && unlink(url.path) == 0
+        }
+        h.configure(.init(save: true))
+        let original = root.appendingPathComponent(UUID().uuidString + ".png")
+        try Data([1]).write(to: original)
+        let dir = root.appendingPathComponent(UUID().uuidString + ".txt")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        for i in 1...3 {
+            board.clearContents()
+            board.setString("item \(i)", forType: .string)
+            h.observe()
+        }
+        h.clear()
+        XCTAssertEqual(attempts, 3)
+        XCTAssertNotNil(h.problem)
+        h.clear()
+        XCTAssertNil(h.problem)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(),
+                       [original.lastPathComponent, dir.lastPathComponent].sorted())
     }
 
     @MainActor func testMediaSurvivesRelaunchAndNeverOwnsOriginalFiles() async throws {
@@ -111,7 +146,10 @@ final class ClipboardHistoryTests: XCTestCase {
             let url = folder.appendingPathComponent("fixture." + ext)
             try Data().write(to: url)
             board.clearContents()
-            XCTAssertTrue(board.writeObjects([url as NSURL]))
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            item.setData(Data([1, 2, 3]), forType: .png)
+            XCTAssertTrue(board.writeObjects([item]))
             h.observe()
         }
         XCTAssertEqual(h.clips.map(\.kind), ["audio", "audio", "video", "image"])
