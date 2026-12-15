@@ -686,6 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let video = item("Preview iPhone Video…", #selector(startPhoneVideo), shortcut: "phoneVideo")
         if let phone, phone.isRecording {
             video.title = "Stop iPhone Video"
+            video.keyEquivalent = ""
             video.action = #selector(stopPhoneVideo(_:))
             video.representedObject = phone
         }

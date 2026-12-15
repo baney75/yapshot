@@ -10,25 +10,44 @@ final class PhoneCaptureTests: XCTestCase {
         for video in [false, true] {
             var requests = 0
             let capture = PhoneCapture(video: video) { _ in }
-            let panel = PhonePreview(capture)
+            let panel = capture.makePanel()
             defer { panel.close() }
             let buttons = try XCTUnwrap(panel.contentView).subviews.compactMap { $0 as? NSButton }
             let action = try XCTUnwrap(buttons.first { $0.title == (video ? "Record" : "Take Photo") })
+            capture.attach(AVCaptureVideoPreviewLayer(session: AVCaptureSession()))
             XCTAssertFalse(action.isEnabled)
-            capture.ready(nil) { requests += 1 }
-            panel.show(AVCaptureVideoPreviewLayer(session: AVCaptureSession()))
+            capture.ready { requests += 1 }
             XCTAssertTrue(action.isEnabled)
             XCTAssertEqual(requests, 0)
             action.performClick(nil)
             XCTAssertEqual(requests, 1)
             if video {
                 capture.recording()
-                panel.recording()
                 XCTAssertEqual(action.title, "Stop")
                 action.performClick(nil)
                 XCTAssertFalse(capture.isRecording)
             }
             capture.finish()
+        }
+    }
+
+    @MainActor func testMissingFrameOrCancelWhileConnectingCannotArmCamera() async throws {
+        _ = NSApplication.shared
+        for cancel in [false, true] {
+            var messages: [String?] = []
+            let capture = PhoneCapture(video: true) { messages.append($0) }
+            let panel = capture.makePanel()
+            capture.attach(AVCaptureVideoPreviewLayer(session: AVCaptureSession()))
+            let buttons = try XCTUnwrap(panel.contentView).subviews.compactMap { $0 as? NSButton }
+            let record = try XCTUnwrap(buttons.first { $0.title == "Record" })
+            XCTAssertFalse(record.isEnabled)
+            if cancel { try XCTUnwrap(buttons.first { $0.title == "Cancel" }).performClick(nil) }
+            capture.startupExpired()
+            capture.ready { XCTFail("Late frame armed a closed preview") }
+            capture.confirm()
+            XCTAssertFalse(record.isEnabled)
+            XCTAssertEqual(messages.count, 1)
+            XCTAssertEqual(messages.first! == nil, cancel)
         }
     }
 
@@ -56,7 +75,7 @@ final class PhoneCaptureTests: XCTestCase {
         let next = PhoneCapture(video: true, clipboard: board) { messages.append($0) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let app = AppDelegate()
-        next.ready(nil) {}
+        next.ready {}
         next.confirm()
         app.phone = next
         app.stopPhoneVideo(stale)
@@ -72,7 +91,7 @@ final class PhoneCaptureTests: XCTestCase {
         var completed = 0
         let capture = PhoneCapture(video: true) { _ in completed += 1 }
         app.phone = capture
-        capture.ready(nil) {}
+        capture.ready {}
         capture.confirm()
         XCTAssertEqual(app.applicationShouldTerminate(NSApplication.shared), .terminateLater)
         capture.startupExpired()
@@ -90,7 +109,7 @@ final class PhoneCaptureTests: XCTestCase {
         let file = folder.appendingPathComponent(".capture.mov")
         var completions = 0
         let first = PhoneCapture(video: true, clipboard: board) { _ in completions += 1 }
-        first.ready(nil) { XCTAssertTrue(FileManager.default.createFile(atPath: file.path, contents: Data())) }
+        first.ready { XCTAssertTrue(FileManager.default.createFile(atPath: file.path, contents: Data())) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         first.confirm()
         first.stop()
@@ -99,7 +118,7 @@ final class PhoneCaptureTests: XCTestCase {
         first.movieFinished(file, error: nil)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         let next = PhoneCapture(video: true, clipboard: board) { _ in completions += 1 }
-        next.ready(nil) {}
+        next.ready {}
         next.confirm()
         next.recording()
         next.stop()
@@ -122,17 +141,17 @@ final class PhoneCaptureTests: XCTestCase {
             var requests = 0
             let capture = PhoneCapture(video: video, clipboard: board) { _ in }
             capture.confirm()
-            capture.ready(nil) { requests += 1 }
+            capture.ready { requests += 1 }
             capture.startupExpired()
             capture.photoTaken(Data([1]))
             XCTAssertEqual(requests, 0)
             capture.stop()
             capture.confirm()
-            capture.ready(nil) { requests += 1 }
+            capture.ready { requests += 1 }
             capture.confirm()
             XCTAssertEqual(requests, 0)
             let second = PhoneCapture(video: video, clipboard: board) { _ in }
-            second.ready(nil) { requests += 1 }
+            second.ready { requests += 1 }
             second.confirm()
             second.confirm()
             XCTAssertEqual(requests, 1)
@@ -150,7 +169,7 @@ final class PhoneCaptureTests: XCTestCase {
             [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &pixels), kCVReturnSuccess)
         let buffer = try XCTUnwrap(pixels)
         let photo = PhoneCapture(video: false, clipboard: board) { XCTAssertNil($0) }
-        photo.ready(nil) {}
+        photo.ready {}
         photo.confirm()
         let start = DispatchTime.now().uptimeNanoseconds
         photo.photoTaken(try XCTUnwrap(PhoneFrame.tiff(buffer)))

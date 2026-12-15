@@ -23,8 +23,14 @@ final class PhoneCapture: NSObject {
         self.done = done
     }
 
+    func makePanel() -> PhonePreview {
+        let window = PhonePreview(self)
+        panel = window
+        return window
+    }
+
     func start(settings: Settings) {
-        panel = PhonePreview(self)
+        _ = makePanel()
         present()
         Task { [self] in
             guard phase == .connecting else { return }
@@ -38,7 +44,6 @@ final class PhoneCapture: NSObject {
     }
 
     func present() {
-        NSApp.activate(ignoringOtherApps: true)
         panel?.makeKeyAndOrderFront(nil)
     }
 
@@ -57,11 +62,16 @@ final class PhoneCapture: NSObject {
 
     fileprivate func interrupted(_ reason: String) { failure = reason; stop() }
 
-    func ready(_ layer: AVCaptureVideoPreviewLayer?, take: @escaping () -> Void) {
+    func attach(_ layer: AVCaptureVideoPreviewLayer) {
+        guard phase == .connecting else { return }
+        panel?.show(layer)
+    }
+
+    func ready(take: @escaping () -> Void) {
         guard phase == .connecting else { return }
         phase = .preview
         self.take = take
-        if let layer { panel?.show(layer) }
+        panel?.ready()
     }
 
     func confirm() {
@@ -147,6 +157,8 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
     private let cancellation = Progress(totalUnitCount: 1)
     private var disconnect: NSObjectProtocol?
     private var staging: URL?
+    private var firstFrame: (() -> Void)?
+    private var takingPhoto = false
 
     func start(owner: PhoneCapture, folder: URL?) {
         self.owner = owner
@@ -176,20 +188,26 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
                     guard session.canAddOutput(output) else { return fail("Can't record video from this iPhone.") }
                     session.addOutput(output)
                     movie = output
-                } else {
-                    let output = frames
-                    guard session.canAddOutput(output) else { return fail("Can't capture a frame from this iPhone.") }
-                    output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-                    session.addOutput(output)
                 }
+                guard session.canAddOutput(frames) else { return fail("Can't preview frames from this iPhone.") }
+                if folder == nil {
+                    frames.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+                }
+                session.addOutput(frames)
                 guard !cancellation.isCancelled else { return }
                 let layer = AVCaptureVideoPreviewLayer(session: session)
                 guard layer.connection != nil else { return fail("Can't preview this iPhone camera.") }
+                DispatchQueue.main.async { self.owner?.attach(layer) }
+                // macOS lacks AVCaptureVideoPreviewLayer.isPreviewing. Wait for actual video,
+                // then detach the observer until the user asks for a fresh photo.
+                firstFrame = { [weak self] in
+                    DispatchQueue.main.async { [weak self] in
+                        self?.owner?.ready { [weak self] in self?.capture(folder: folder, frames: frames) }
+                    }
+                }
+                frames.setSampleBufferDelegate(self, queue: Self.queue)
                 session.startRunning()
                 guard session.isRunning else { return fail("Can't start the iPhone camera.") }
-                DispatchQueue.main.async {
-                    self.owner?.ready(layer) { [weak self] in self?.capture(folder: folder, frames: frames) }
-                }
             } catch { fail(error.localizedDescription) }
         }
     }
@@ -198,6 +216,7 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
         Self.queue.async { [self] in
             guard !cancellation.isCancelled else { return }
             guard let folder, let movie else {
+                takingPhoto = true
                 frames.setSampleBufferDelegate(self, queue: Self.queue)
                 return
             }
@@ -218,6 +237,7 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
         cancellation.cancel()
         Self.queue.async { [self] in
             if let disconnect { NotificationCenter.default.removeObserver(disconnect) }
+            firstFrame = nil
             session?.stopRunning()
             if discard, let staging { Self.discard(staging) }
             session = nil
@@ -236,7 +256,15 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard session != nil, let buffer = sampleBuffer.imageBuffer, let data = PhoneFrame.tiff(buffer) else { return }
+        guard !cancellation.isCancelled, let buffer = sampleBuffer.imageBuffer else { return }
+        if let firstFrame {
+            self.firstFrame = nil
+            (output as? AVCaptureVideoDataOutput)?.setSampleBufferDelegate(nil, queue: nil)
+            firstFrame()
+            return
+        }
+        guard takingPhoto, let data = PhoneFrame.tiff(buffer) else { return }
+        takingPhoto = false
         (output as? AVCaptureVideoDataOutput)?.setSampleBufferDelegate(nil, queue: nil)
         DispatchQueue.main.async { self.owner?.photoTaken(data) }
     }

@@ -13,7 +13,7 @@ final class PhonePreview: NSPanel, NSWindowDelegate {
     init(_ capture: PhoneCapture) {
         self.capture = capture
         super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 422),
-                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                   styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         isFloatingPanel = true
@@ -50,6 +50,9 @@ final class PhonePreview: NSPanel, NSWindowDelegate {
         layer.videoGravity = .resizeAspect
         layer.frame = picture.bounds
         picture.layer?.addSublayer(layer)
+    }
+
+    func ready() {
         status.stringValue = capture?.video == true ? "Silent video · Saves and copies when stopped" : "Photo copies to the clipboard"
         action.isEnabled = true
     }
