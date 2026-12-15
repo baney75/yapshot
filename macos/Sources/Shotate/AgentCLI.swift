@@ -9,6 +9,7 @@ enum AgentCLI {
     yapshot: screenshots, recordings, annotated docs images, GIFs and MP4s from the command line.
 
       yapshot status                      Is Yapshot running, recording, allowed to be driven?
+      yapshot history list|get ID|copy ID     List, locate or restore a shared clipboard item.
       yapshot windows                     Windows on screen: id, app, title, frame (points, top-left origin)
       yapshot capture [screen|window|area] [--app NAME|--pid N|--window ID] [--title T]
                       [--rect x,y,w,h] [--out file.png] [--copy] [--edit]
@@ -39,6 +40,12 @@ enum AgentCLI {
         case "mcp": MCPCommand.run(Array(args.dropFirst()))
         case "annotate": annotate(positional, options)
         case "export": export(positional, options)
+        case "history":
+            guard options.isEmpty, positional == ["list"] ||
+                    (positional.count == 2 && ["copy", "get"].contains(positional[0])) else {
+                fail("Usage: yapshot history list | get ID | copy ID")
+            }
+            finish(send(["command": "history", "action": positional[0], "id": positional.last!], wait: 15))
         case "status", "windows":
             finish(send(["command": command], wait: 15, launch: command != "status"))
         case "stop":

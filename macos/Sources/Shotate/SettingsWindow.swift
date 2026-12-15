@@ -183,7 +183,8 @@ final class GeneralPane: SettingsPane {
         for b in [copyBox, menuBox, loginBox, autoUpdateBox, pasteBox] { b.target = self; b.action = #selector(toggled(_:)) }
         pasteBox.toolTip = "Take screenshots within 3 seconds of each other, then press ⌘V: a panel shows them so you pick one. "
             + "Yapshot types the paste for you, which needs Accessibility."
-        let options = NSStackView(views: [copyBox, pasteBox, menuBox, loginBox])
+        let history = NSButton(title: "Clipboard History…", target: app?.history, action: #selector(ClipboardHistory.showSettings))
+        let options = NSStackView(views: [copyBox, pasteBox, menuBox, loginBox, history])
         options.orientation = .vertical
         options.alignment = .leading
         options.spacing = 8
