@@ -327,17 +327,18 @@ final class ShortcutsPane: SettingsPane {
     private var resets: [String: NSButton] = [:]
     private let feedback = NSTextField(wrappingLabelWithString: "")
 
-    static func conflict(_ value: String, for name: String, settings: Settings,
+    static func conflict(_ value: String, for name: String?, settings: Settings, previousCommand: String? = nil,
                          available: (Shortcut) -> Bool = Hotkeys.available) -> String? {
         guard !value.isEmpty else { return nil }
         guard let key = Shortcut(value) else { return "Choose a key and at least one modifier." }
-        if settings.shortcut(name) == key { return nil }
+        if let name, settings.shortcut(name) == key { return nil }
         if let other = Settings.actions.first(where: { $0 != name && settings.shortcut($0) == key }) {
             return "\(key.displayString) is used by \(AppDelegate.actionTitles[other] ?? other)."
         }
-        if settings.commandHotkeys.keys.contains(where: { Shortcut($0) == key }) {
+        if settings.commandHotkeys.keys.contains(where: { $0 != previousCommand && Shortcut($0) == key }) {
             return "\(key.displayString) is assigned in Commands."
         }
+        if let previousCommand, settings.commandHotkeys[previousCommand] != nil, Shortcut(previousCommand) == key { return nil }
         return available(key) ? nil : "\(key.displayString) is unavailable on this Mac."
     }
 
@@ -505,6 +506,7 @@ final class CommandsPane: SettingsPane {
         remove.isBordered = false
         remove.contentTintColor = .secondaryLabelColor
         let row = CommandRow(views: [recorder, field, remove])
+        row.savedKey = keys
         row.recorder = recorder
         row.field = field
         recorder.onChange = { [weak self] _ in self?.save() }
@@ -525,17 +527,33 @@ final class CommandsPane: SettingsPane {
 
     /// Rows with both a shortcut and a command are saved; incomplete rows wait on screen.
     @objc private func save() {
+        guard let settings = app?.settings else { return }
+        let rows = list.arrangedSubviews.compactMap { $0 as? CommandRow }
         var map: [String: String] = [:]
-        for case let r as CommandRow in list.arrangedSubviews {
-            let keys = r.recorder?.value ?? ""
-            let command = r.field?.stringValue.trimmingCharacters(in: .whitespaces) ?? ""
-            if !keys.isEmpty, !command.isEmpty { map[keys] = command }
+        var seen: [Shortcut: Int] = [:]
+        for (i, row) in rows.enumerated() {
+            let keys = row.recorder?.value ?? ""
+            let command = row.field?.stringValue.trimmingCharacters(in: .whitespaces) ?? ""
+            guard !keys.isEmpty, !command.isEmpty else { continue }
+            let duplicate = Shortcut(keys).flatMap { seen[$0] }.map { "These keys are also assigned to command \($0)." }
+            if let reason = duplicate ?? ShortcutsPane.conflict(keys, for: nil, settings: settings, previousCommand: row.savedKey) {
+                row.recorder?.value = row.savedKey
+                Alerts.show("Command \(i + 1) needs another shortcut", reason)
+                return
+            }
+            if let key = Shortcut(keys) { seen[key] = i + 1 }
+            map[keys] = command
+        }
+        for row in rows {
+            let value = row.recorder?.value ?? ""
+            row.savedKey = map[value] == nil ? "" : value
         }
         apply { $0.commandHotkeys = map }
     }
 }
 
 private final class CommandRow: NSStackView {
+    var savedKey = ""
     weak var recorder: ShortcutRecorder?
     weak var field: NSTextField?
     var onRemove: (() -> Void)?

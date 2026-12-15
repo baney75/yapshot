@@ -22,6 +22,10 @@ final class ShortcutChangeTests: XCTestCase {
                 return false
             }
         }
+        XCTAssertNotNil(ShortcutsPane.conflict("ctrl+cmd+k", for: nil, settings: saved) { _ in true })
+        XCTAssertNotNil(ShortcutsPane.conflict("cmd+option+n", for: nil, settings: saved) { _ in true })
+        XCTAssertNil(ShortcutsPane.conflict("cmd+option+n", for: nil, settings: saved, previousCommand: "option+cmd+n") { _ in false })
+        XCTAssertNotNil(ShortcutsPane.conflict("cmd+ctrl+j", for: nil, settings: saved) { _ in false })
         XCTAssertNil(conflict("ctrl+cmd+k"))
         XCTAssertNil(conflict(""))
         XCTAssertTrue(try XCTUnwrap(conflict(Settings.defaultShortcuts["phonePhoto"]!)).contains("Capture Window"))
