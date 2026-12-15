@@ -47,9 +47,47 @@ final class ClipboardHistoryTests: XCTestCase {
         h.configure(.init(save: true, limit: 2))
         XCTAssertEqual(h.clips.count, 2)
         XCTAssertNil(h.agent("list", id: nil, control: true)["items"])
-        h.clear()
+        h.finish()
         XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 3)
+        h.clear()
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
         XCTAssertTrue(ClipboardHistory(board: board, defaults: defaults, root: root).clips.isEmpty)
+    }
+
+    @MainActor func testFailedCommitAndDamagedIndexPreservePreviousCopy() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let board = NSPasteboard.withUniqueName()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let h = ClipboardHistory(board: board, defaults: defaults, root: root)
+        h.configure(.init(save: true, limit: 1))
+        board.clearContents()
+        board.setString("first", forType: .string)
+        h.finish()
+        let original = try XCTUnwrap(h.clips.first)
+        let index = root.appendingPathComponent("index.json")
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        board.clearContents()
+        board.setString("second", forType: .string)
+        h.observe()
+        XCTAssertEqual(h.clips.first?.id, original.id)
+        XCTAssertNotNil(h.problem)
+        try FileManager.default.removeItem(at: index)
+        try Data("damaged".utf8).write(to: index)
+        let reopened = ClipboardHistory(board: board, defaults: defaults, root: root)
+        XCTAssertNotNil(reopened.problem)
+        XCTAssertEqual(try String(contentsOf: index), "damaged")
+        XCTAssertTrue(h.restore(original))
+        XCTAssertEqual(board.string(forType: .string), "first")
+        reopened.clear()
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }
 
     @MainActor func testMediaSurvivesRelaunchAndNeverOwnsOriginalFiles() async throws {

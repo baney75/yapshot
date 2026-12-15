@@ -131,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Teleprompter.shared.close()
         pastePicker.dismiss()
         VoiceRecorder.shared.stop()
+        history.finish()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

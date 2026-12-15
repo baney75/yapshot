@@ -21,7 +21,7 @@ import UniformTypeIdentifiers
     }
 
     private let board: NSPasteboard
-    private let root: URL
+    private let store: Store
     private let defaults: UserDefaults
     private let key = "clipboardHistoryOptions"
     private let disk = DispatchQueue(label: "com.baney.yapshot.clipboard", qos: .utility)
@@ -29,29 +29,27 @@ import UniformTypeIdentifiers
     private var change = 0
     private var window: NSPanel?
     private(set) var options = Options()
-    private(set) var clips: [Clip] = []
-    private var index: URL { root.appendingPathComponent("index.json") }
+    var clips: [Clip] { disk.sync { store.clips } }
+    var problem: String? { disk.sync { store.problem } }
 
     init(board: NSPasteboard = .general, defaults: UserDefaults = .standard,
          root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Yapshot/Clipboard")) {
         self.board = board
         self.defaults = defaults
-        self.root = root
+        self.store = Store(root: root)
         super.init()
         guard let data = defaults.data(forKey: key), let saved = try? JSONDecoder().decode(Options.self, from: data) else { return }
-        if saved.save, let data = try? Data(contentsOf: index) {
-            clips = (try? JSONDecoder().decode([Clip].self, from: data)) ?? []
-        }
         configure(saved)
     }
 
     func configure(_ value: Options) {
+        if value.save { observe() }
         options = Options(save: value.save, share: value.save && value.share, limit: min(100, max(1, value.limit)))
         defaults.set(try? JSONEncoder().encode(options), forKey: key)
         timer?.invalidate()
         change = board.changeCount
         if !options.save { clear(); return }
-        persist()
+        disk.sync { store.open(limit: options.limit) }
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
@@ -62,8 +60,12 @@ import UniformTypeIdentifiers
 
     func clear() {
         change = board.changeCount
-        clips.removeAll()
-        persist()
+        disk.sync { store.clear() }
+    }
+
+    func finish() {
+        timer?.invalidate()
+        observe()
         disk.sync {}
     }
 
@@ -95,38 +97,74 @@ import UniformTypeIdentifiers
             payload = data
         }
         guard change == board.changeCount else { return }
-        clips.insert(clip, at: 0)
-        persist(payload: payload)
+        disk.async { [store, payload, limit = options.limit] in store.commit(clip, payload: payload, limit: limit) }
     }
 
-    private func file(_ clip: Clip) -> URL {
-        clip.reference ?? root.appendingPathComponent(clip.id.uuidString).appendingPathExtension(clip.type)
-    }
+    /// Only the serial disk queue mutates this store. Publish after both files commit.
+    private final class Store: @unchecked Sendable {
+        let root: URL
+        var index: URL { root.appendingPathComponent("index.json") }
+        var clips: [Clip] = []
+        var problem: String?
+        private let fm = FileManager.default
+        init(root: URL) { self.root = root }
 
-    /// Serialize commits and removals so a slow image write cannot repopulate a cleared history.
-    private func persist(payload: Data? = nil) {
-        clips = Array(clips.prefix(options.limit))
-        let owned = Set(clips.filter { $0.reference == nil }.map { file($0).lastPathComponent })
-        let destination = clips.first.map(file)
-        disk.async { [root, index, clips] in
-            let fm = FileManager.default
+        func file(_ clip: Clip) -> URL {
+            clip.reference ?? root.appendingPathComponent(clip.id.uuidString).appendingPathExtension(clip.type)
+        }
+
+        func open(limit: Int) {
             do {
                 try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                if let payload, let destination { try payload.write(to: destination, options: .atomic) }
-                try JSONEncoder().encode(clips).write(to: index, options: .atomic)
+                do { clips = try JSONDecoder().decode([Clip].self, from: Data(contentsOf: index)) }
+                catch CocoaError.fileReadNoSuchFile { clips = [] }
+                problem = nil
+                if clips.count > limit { commit(nil, payload: nil, limit: limit) }
+            } catch { problem = "History paused. Cannot read saved items." }
+        }
+
+        func commit(_ clip: Clip?, payload: Data?, limit: Int) {
+            guard problem == nil else { return }
+            let next = Array(((clip.map { [$0] } ?? []) + clips).prefix(limit))
+            do {
+                if let payload, let clip { try payload.write(to: file(clip), options: .atomic) }
+                try JSONEncoder().encode(next).write(to: index, options: .atomic)
+            } catch {
+                if let clip, payload != nil { try? fm.removeItem(at: file(clip)) }
+                problem = "History paused. Cannot save copies."
+                return
+            }
+            clips = next
+            clean()
+        }
+
+        func clear() {
+            clips = []
+            problem = nil
+            do { try fm.removeItem(at: index) }
+            catch CocoaError.fileNoSuchFile { }
+            catch { problem = "Could not clear the saved history index." }
+            clean()
+        }
+
+        private func clean() {
+            let owned = Set(clips.filter { $0.reference == nil }.map { file($0).lastPathComponent })
+            do {
                 for name in try fm.contentsOfDirectory(atPath: root.path) where !owned.contains(name) {
                     let url = root.appendingPathComponent(name)
                     if ["png", "tiff", "txt"].contains(url.pathExtension), UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil {
                         try fm.removeItem(at: url)
                     }
                 }
-            } catch { NSLog("Yapshot could not update clipboard history (%ld)", (error as NSError).code) }
+            } catch CocoaError.fileReadNoSuchFile { }
+            catch { problem = "Could not remove old clipboard data." }
         }
     }
 
     func agent(_ action: String, id: String?, control: Bool) -> [String: Any] {
         guard control, options.save, options.share else { return ["error": "Clipboard history access is off. Check Clipboard History and Let Agents Control Yapshot."] }
         observe()
+        if let problem { return ["error": problem] }
         if action == "list" {
             return ["items": clips.map { ["id": $0.id.uuidString, "kind": $0.kind, "date": $0.date.ISO8601Format()] }]
         }
@@ -137,8 +175,7 @@ import UniformTypeIdentifiers
     }
 
     private func available(_ clip: Clip) -> URL? {
-        disk.sync {}
-        let url = file(clip)
+        let url = store.file(clip)
         return FileManager.default.isReadableFile(atPath: url.path) ? url : nil
     }
 
@@ -162,6 +199,7 @@ import UniformTypeIdentifiers
         let item = NSMenuItem(title: "Clipboard History", action: nil, keyEquivalent: "")
         let menu = NSMenu()
         item.submenu = menu
+        if let problem { menu.addItem(withTitle: problem, action: nil, keyEquivalent: "") }
         for clip in clips {
             let time = clip.date.formatted(date: .omitted, time: .standard)
             let entry = menu.addItem(withTitle: "\(time)   \(clip.title.prefix(50))", action: #selector(copyItem(_:)), keyEquivalent: "")
@@ -169,7 +207,7 @@ import UniformTypeIdentifiers
             entry.representedObject = clip.id
             entry.image = NSImage(systemSymbolName: ["audio": "waveform", "video": "video", "image": "photo"][clip.kind] ?? "text.alignleft", accessibilityDescription: clip.kind)
         }
-        if !clips.isEmpty {
+        if !clips.isEmpty || problem != nil {
             menu.addItem(.separator())
             menu.addItem(withTitle: "Clear History", action: #selector(clearHistory), keyEquivalent: "").target = self
         }
@@ -183,10 +221,16 @@ import UniformTypeIdentifiers
         }
     }
 
-    @objc private func clearHistory() { clear() }
+    @objc private func clearHistory() {
+        clear()
+        if let problem { Alerts.show(problem, "Check storage and try Clear History again.") }
+    }
 
     func offerSetup() {
-        if defaults.data(forKey: key) == nil { showSettings() }
+        if defaults.data(forKey: key) == nil {
+            defaults.set(try? JSONEncoder().encode(Options()), forKey: key)
+            showSettings()
+        }
     }
 
     @objc func showSettings() {
@@ -198,6 +242,7 @@ import UniformTypeIdentifiers
         let view = NSHostingView(rootView: HistoryPreferences(options: options) { [weak self, weak panel] value in
             self?.configure(value)
             panel?.close()
+            if let problem = self?.problem { Alerts.show(problem, "Check storage and try again.") }
         })
         panel.contentView = view
         panel.setContentSize(view.fittingSize)
