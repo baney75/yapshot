@@ -9,7 +9,7 @@ struct MediaRequest {
 
     init?(_ name: String, message: String) {
         guard let kind = Kind(rawValue: name), message.utf8.count <= 500,
-              message.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+              message.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil else { return nil }
         self.kind = kind
         self.message = message
     }
@@ -51,7 +51,9 @@ struct MediaRequest {
                     .frame(maxWidth: .infinity, alignment: .leading).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
             Text(request.instructions)
-            Text("Agents can read saved copies if clipboard history sharing is on.")
+            Text(request.kind == .audio
+                ? "Local agents can list saved Voice Notes through MCP even when clipboard sharing is off."
+                : "Agents can read saved copies if clipboard history sharing is on.")
                 .foregroundStyle(.secondary).font(.callout)
             HStack {
                 Spacer()

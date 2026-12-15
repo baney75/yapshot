@@ -64,7 +64,8 @@ yapshot request audio --message "Read the first sentence"
 
 A successful reply means the invitation was shown. Dismissal opens no device. The user
 clicks **Take Photo** or **Record**, then **Stop** for recordings. For a voice note,
-choose **Copy Audio** after recording. If the user enabled history sharing, compare
+choose **Copy Audio** after recording. Local MCP clients can also list saved Voice Notes
+independently of the clipboard setting. If the user enabled history sharing, compare
 `yapshot history list` before and after and confirm the intended item with the user.
 An unrelated copy can arrive first. Get the chosen ID with `yapshot history get ID`.
 

@@ -24,6 +24,8 @@ final class MediaRequestTests: XCTestCase {
     @MainActor func testInvitationRequiresExplicitActionAndRechecksAvailability() async throws {
         _ = NSApplication.shared
         XCTAssertNil(MediaRequest("record", message: ""))
+        XCTAssertNotNil(MediaRequest("photo", message: String(repeating: "a", count: 500)))
+        for separator in ["\u{2028}", "\u{2029}"] { XCTAssertNil(MediaRequest("audio", message: separator)) }
         XCTAssertNil(MediaRequest("video", message: "two\nlines"))
         XCTAssertNil(MediaRequest("audio", message: String(repeating: "a", count: 501)))
         let app = AppDelegate()
@@ -40,6 +42,12 @@ final class MediaRequestTests: XCTestCase {
             let cancelled = panel()
             cancelled.close()
             cancelled.acceptRequest()
+            XCTAssertEqual(accepted, 0)
+            let busy = panel()
+            app.phone = PhoneCapture(video: false) { _ in }
+            XCTAssertFalse(app.canInvite)
+            busy.acceptRequest()
+            app.phone = nil
             XCTAssertEqual(accepted, 0)
             let revoked = panel()
             app.settings.agentControl = false
