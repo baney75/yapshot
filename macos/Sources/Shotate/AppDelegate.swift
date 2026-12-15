@@ -106,17 +106,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.addButton(withTitle: "Discard and Quit")
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
-        if let phone {
-            phone.quitAfterSaving = true
-            phone.stop()
-            return .terminateCancel
-        }
         editors.forEach { $0.saveEdits() }
         // Recording, or stopped but still writing its stills and note: finish first.
-        guard isRecording || Recording.isSaving else { return .terminateNow }
+        guard phone != nil || isRecording || Recording.isSaving else { return .terminateNow }
         quitAfterRecording = true
-        stopRecording()
+        DispatchQueue.main.async {
+            self.phone?.stop()
+            if self.isRecording { self.stopRecording() }
+        }
         return .terminateLater
+    }
+
+    private func finishQuitIfReady() {
+        if phone == nil && !isRecording && !Recording.isSaving {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
     }
 
     /// A voice note is cut off at quit: finish its file so it plays, and dismiss any open overlays.
@@ -530,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 copied = .video
             }
         }
-        if quitAfterRecording { return NSApp.reply(toApplicationShouldTerminate: true) }
+        if quitAfterRecording { return finishQuitIfReady() }
         if byAgent { return }
         if let alert = RecordingAlert.message(place: saved.map { ($0.folder ?? $0.video).path },
                                                         partial: saved?.partial ?? false, hasFolder: saved?.folder != nil,
@@ -678,6 +682,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return i
         }
+        let video = item("Record iPhone Video", #selector(startPhoneVideo), shortcut: "phoneVideo")
+        if let phone, phone.video {
+            video.title = "Stop iPhone Video"
+            video.action = #selector(stopPhoneVideo(_:))
+            video.representedObject = phone
+        }
         // While recording, Stop Recording at the top replaces the record items.
         let record = canRecord && !isRecording
             ? [.separator(), item("Record Area", #selector(recordArea), shortcut: "recordArea"),
@@ -690,9 +700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   item("Capture Full Screen", #selector(captureScreen), shortcut: "captureScreen")]
                   + record + [
                   .separator(),
-                  item("Copy iPhone Photo", #selector(phonePhoto), shortcut: "phonePhoto"),
-                  item(phone?.video == true ? "Stop iPhone Video" : "Record iPhone Video",
-                       #selector(phoneVideo), shortcut: "phoneVideo"),
+                  item("Copy iPhone Photo", #selector(phonePhoto), shortcut: "phonePhoto"), video,
                   .separator(),
                   NSMenuItem(title: "Voice Notes…", action: #selector(showVoiceNotes), keyEquivalent: ""),
                   scriptsItem(),
@@ -779,16 +787,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func captureWindow() { capture(.window) }
     @objc func captureScreen() { capture(.screen) }
     @objc private func phonePhoto() { startPhone(video: false) }
-    @objc private func phoneVideo() {
+    @objc private func startPhoneVideo() { startPhone(video: true) }
+    @objc func stopPhoneVideo(_ sender: NSMenuItem) { (sender.representedObject as? PhoneCapture)?.stop() }
+    private func phoneVideo() {
         if let phone, phone.video { phone.stop() } else { startPhone(video: true) }
     }
 
     private func startPhone(video: Bool) {
-        guard phone == nil else { return NSSound.beep() }
+        guard !quitAfterRecording, phone == nil else { return NSSound.beep() }
         let capture = PhoneCapture(video: video) { [weak self] message in
             self?.phone = nil
             self?.pastePicker.update()
             if let message { Alerts.show("iPhone capture failed", message) }
+            if self?.quitAfterRecording == true { self?.finishQuitIfReady() }
         }
         phone = capture
         capture.start(settings: settings)

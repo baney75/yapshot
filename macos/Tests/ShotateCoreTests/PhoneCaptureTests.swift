@@ -23,16 +23,49 @@ final class PhoneCaptureTests: XCTestCase {
         board.setString("keep", forType: .string)
         var messages: [String?] = []
         let first = PhoneCapture(video: true, clipboard: board) { messages.append($0) }
+        let stale = NSMenuItem()
+        stale.representedObject = first
         first.stop()
         let next = PhoneCapture(video: true, clipboard: board) { messages.append($0) }
         let url = URL(fileURLWithPath: "/tmp/incomplete.mov")
+        AppDelegate().stopPhoneVideo(stale)
         first.finish(.movie(url))
         next.finish(.movie(url), error: "Disconnected")
         XCTAssertEqual(messages, [nil, "Disconnected"])
         XCTAssertEqual(board.string(forType: .string), "keep")
     }
 
-    @MainActor func testFirstFrameIsImmediatelyPasteableAndMovieCopiesAsFile() async throws {
+    @MainActor func testStopDuringStartAndDelayedFinalization() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let file = folder.appendingPathComponent(".capture.mov")
+        var completions = 0
+        let first = PhoneCapture(video: true, clipboard: board) { _ in completions += 1 }
+        first.beginMovie { XCTAssertTrue(FileManager.default.createFile(atPath: file.path, contents: Data())) }
+        first.stop()
+        first.recording()
+        XCTAssertEqual(completions, 0)
+        first.movieFinished(file, error: nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let next = PhoneCapture(video: true, clipboard: board) { _ in completions += 1 }
+        next.beginMovie {}
+        next.recording()
+        next.stop()
+        next.startupExpired()
+        next.stop()
+        XCTAssertEqual(completions, 1)
+        try Data([1, 2, 3]).write(to: file)
+        next.movieFinished(file, error: nil)
+        XCTAssertEqual(completions, 2)
+        let url = try XCTUnwrap(NSURL(from: board) as URL?)
+        XCTAssertEqual(try Data(contentsOf: url), Data([1, 2, 3]))
+        XCTAssertFalse(url.lastPathComponent.hasPrefix("."))
+    }
+
+    @MainActor func testFirstFrameIsImmediatelyPasteable() async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         var pixels: CVPixelBuffer?
@@ -46,10 +79,5 @@ final class PhoneCaptureTests: XCTestCase {
         print("1080p frame to private clipboard: \(Double(elapsed) / 1e6) ms")
         XCTAssertLessThan(elapsed, 250_000_000)
         XCTAssertEqual(NSImage(pasteboard: board)?.size, NSSize(width: 1920, height: 1080))
-        let movie = PhoneCapture(video: true, clipboard: board) { XCTAssertNil($0) }
-        let url = Settings().newPhoneVideoURL()
-        movie.finish(.movie(url))
-        photo.finish(.photo(Data()))
-        XCTAssertEqual(board.string(forType: .fileURL), url.absoluteString)
     }
 }

@@ -132,16 +132,12 @@ Trash, Ctrl+Y also redoes). Tool letters can be changed in Settings or the
 
 ## iPhone camera
 
-Lock your iPhone and aim its rear camera. Keep it near your Mac with
-[Continuity Camera](https://support.apple.com/en-us/102546) enabled or connect it by USB.
-Allow Camera access when asked. Yapshot only uses the iPhone camera.
+Lock your iPhone and aim its rear camera. Keep it near your Mac with [Continuity Camera](https://support.apple.com/en-us/102546) enabled or connect it by USB. Allow Camera access when asked.
 
 - **⇧⌘1** copies the first frame directly to the clipboard. Paste with ⌘V. No photo file is saved.
-- **⇧⌘2** starts a silent recording. Press it again or click **Stop iPhone Video** in the menu bar.
-  Yapshot saves the MOV in your screenshots folder and copies the file.
+- **⇧⌘2** starts a silent recording. Press it again or click **Stop iPhone Video** to save the MOV in your screenshots folder and copy the file.
 
-Click **Connecting to iPhone…** to cancel. Both shortcuts always copy on success.
-Change or disable either one in **Settings… > Shortcuts**.
+Click **Connecting to iPhone…** to cancel. Change either shortcut in **Settings… > Shortcuts**.
 
 ## Voice notes
 
@@ -202,8 +198,7 @@ On **macOS**, Welcome shows one permission at a time. Click **Approve** for **Sc
 Drag the small Yapshot icon into the list in System Settings if needed and turn on the switch.
 Yapshot returns to setup when it sees the grant. If macOS needs a restart of the app, choose
 **Relaunch Yapshot**. **Accessibility** lets the paste chooser press ⌘V for you. **Microphone**
-uses the macOS prompt for voice notes. **Camera** lets you capture from an iPhone.
-You can skip all three optional steps.
+uses the macOS prompt for voice notes. **Camera** lets you capture from an iPhone. All three are optional.
 
 macOS ties that permission to the app's code signature. Yapshot's installer creates a local signing
 certificate the first time it runs, kept in its own keychain under
