@@ -32,8 +32,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// The capture's PNG as screencapture wrote it, for copying before any edit is saved.
     private let capturePNG: Data?
+    private let clipboard: NSPasteboard
 
-    init(document: Document, fileURL: URL, ownsFile: Bool, capturePNG: Data? = nil, settings: Settings, review: Bool = false) {
+    init(document: Document, fileURL: URL, ownsFile: Bool, capturePNG: Data? = nil, settings: Settings, review: Bool = false,
+         clipboard: NSPasteboard = .general) {
+        self.clipboard = clipboard
         doc = document
         self.review = review ? RedactionReview() : nil
         self.capturePNG = review ? nil : capturePNG
@@ -352,7 +355,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 if mods == [.command] { confirmReview() }
                 return true
             }
-            if e.keyCode == 53 { discardReview(); return true }
+            if e.keyCode == 53 { escape(); return true }
         }
         switch (mods, chars) {
         case ([.option], "r") where canvas.selectedMark?.tool == .arrow: canvas.reverseArrow(); return true
@@ -380,12 +383,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let step: CGFloat = other == [.shift] ? 10 : 1
         switch e.keyCode {
         case 36, 76: finish(copyImage: true); return true                       // Return
-        case 53:
-            // Esc steps back one level at a time: drawing tool → Select tool → no selection → copy and close.
-            if canvas.tool != .select { select(tool: .select) }
-            else if canvas.hasSelection { canvas.deselect() }
-            else { finish(copyImage: true) }
-            return true
+        case 53: escape(); return true
         case 51, 117: canvas.deleteSelection(); return true                     // Delete, Forward Delete
         case 123: canvas.nudgeSelection(dx: -step, dy: 0, pixels: pixels); return true
         case 124: canvas.nudgeSelection(dx: step, dy: 0, pixels: pixels); return true
@@ -499,7 +497,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         return url
     }
 
-    /// Return, ⌘C, ⇧⌘C: save edits, copy the image or its path, close.
+    func escape() {
+        guard !canvas.isEditingText, window?.attachedSheet == nil else { return }
+        if isReviewing { discardReview() }
+        else { finish(copyImage: true) }
+    }
+
+    /// Esc, Return, ⌘C, ⇧⌘C: save edits, copy the image or its path, close.
     func finish(copyImage: Bool, copyPath: Bool = false) {
         guard !finished, let url = saveEdits() else { return }
         finished = true
@@ -516,12 +520,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// unedited capture copies the bytes it was captured with, and a PNG Yapshot saved copies that
     /// file. An opened original may be another format, so it is rendered.
     private func copy(savedAt url: URL) -> Bool {
-        if savedRevision == 0, let png = capturePNG { return Output.copy(png: png, fileURL: url) }
-        if ownsFile || url == savedCopy, let png = try? Data(contentsOf: url) { return Output.copy(png: png, fileURL: url) }
-        return flattened().map { Output.copy($0, fileURL: url, dpi: doc.dpi) } ?? false
+        if savedRevision == 0, let png = capturePNG { return Output.copy(png: png, fileURL: url, to: clipboard) }
+        if ownsFile || url == savedCopy, let png = try? Data(contentsOf: url) { return Output.copy(png: png, fileURL: url, to: clipboard) }
+        return flattened().map { Output.copy($0, fileURL: url, dpi: doc.dpi, to: clipboard) } ?? false
     }
 
-    /// Esc and the close button: discard unsaved edits only after asking.
+    /// The close button: discard unsaved edits only after asking.
     func closeAsking() {
         guard review == nil else { return discardReview() }
         canvas.commitText()
@@ -718,6 +722,9 @@ private final class EditorBackground: NSView {
 
 final class EditorWindow: NSPanel {
     weak var controller: EditorWindowController?
+    override func cancelOperation(_ sender: Any?) {
+        controller?.escape()
+    }
     override func keyDown(with e: NSEvent) {
         if controller?.handleKey(e) != true { super.keyDown(with: e) }
     }
@@ -777,22 +784,25 @@ enum Output {
     /// Terminals such as Claude Code paste the image with Ctrl+V; Finder and chat apps get the file.
     /// Returns false when nothing was copied.
     @discardableResult
-    static func copy(_ image: CGImage, fileURL: URL, dpi: CGFloat) -> Bool {
+    static func copy(_ image: CGImage, fileURL: URL, dpi: CGFloat, to pb: NSPasteboard = .general) -> Bool {
         guard let png = Renderer.pngData(image, dpi: dpi) else { return false }
-        return copy(png: png, fileURL: fileURL)
+        return copy(png: png, fileURL: fileURL, to: pb)
     }
 
     /// The same, from PNG data already in hand.
     @discardableResult
     static func copy(png: Data, fileURL: URL) -> Bool {
+        copy(png: png, fileURL: fileURL, to: .general)
+    }
+
+    static func copy(png: Data, fileURL: URL, to pb: NSPasteboard) -> Bool {
         let item = NSPasteboardItem()
         item.setData(png, forType: .png)
         item.setDataProvider(TIFFProvider(png: png), forTypes: [.tiff])
         item.setString(fileURL.absoluteString, forType: .fileURL)
-        let pb = NSPasteboard.general
         pb.clearContents()
         let ok = pb.writeObjects([item])
-        if ok { onCopied(fileURL, png, pb.changeCount) }
+        if ok, pb.name == .general { onCopied(fileURL, png, pb.changeCount) }
         return ok
     }
 

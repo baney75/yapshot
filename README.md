@@ -110,7 +110,7 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 | Key | Tool | | Key | Action |
 | --- | --- | --- | --- | --- |
 | V | Select and move | | Return | Copy and close |
-| A | Arrow (Shift snaps to 45°) | | Esc | Back to Select, then deselect, then copy and close |
+| A | Arrow (Shift snaps to 45°) | | Esc | On Mac, copy and close in one press. While typing, cancel the label. On Windows and Linux, step back through Select and deselect first. |
 | R | Box (Shift for a square) | | Delete | Delete the selected mark |
 | O | Ellipse | | ⌘D | Duplicate the selected mark |
 | H | Highlight | | Arrow keys | Nudge (Shift: 10 points) |
@@ -347,7 +347,7 @@ Linux builds need the WebKitGTK and capture libraries; the exact `apt-get` line 
 
 Both apps keep the drawing model separate from the windows, so it is unit-tested, and both share
 one renderer between the live editor and the exported PNG, so what you see is exactly what gets
-copied. The two editors follow the same rules (tools, keys, Esc steps, canvas growth, tool-key
+copied. The two editors follow the same rules (tools, keys, canvas growth, tool-key
 resolution), and the tests check the same cases on each side.
 
 ## Contributing
