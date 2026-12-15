@@ -237,7 +237,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         let t = Tool.allCases[i]
-        let name = t == .highlight ? "Highlight a line or area. Shift locks horizontally." : t.title
+        let name = switch t {
+        case .highlight: "Draw a highlight. Shift for a line, Option for an area."
+        case .arrow: "Arrow. Double-click to label, ⌥R to reverse."
+        case .text: "Text. Right-click a label for plain text."
+        default: t.title
+        }
         toolTip.set(title: named ? name : nil, key: settings.key(for: t).uppercased())
         if !named {
             nameTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
@@ -270,7 +275,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let keys = settings.resolvedToolKeys
         let labels = Tool.allCases.map { "\($0.title) (\((keys[$0] ?? $0.rawValue).uppercased()))" }
         canvas.setAccessibilityHelp("Draw with the selected tool. \(labels.joined(separator: ", ")). "
-            + "Drag across a line to highlight it. Shift locks horizontally. Delete removes the selected mark.")
+            + "Draw a highlight. Hold Shift for a line or Option for an area. Right-click to add text or reverse an arrow.")
         for (i, t) in Tool.allCases.enumerated() {
             let label = labels[i]
             let icon = NSImage(systemSymbolName: t.symbol, accessibilityDescription: label)
@@ -350,6 +355,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             if e.keyCode == 53 { discardReview(); return true }
         }
         switch (mods, chars) {
+        case ([.option], "r") where canvas.selectedMark?.tool == .arrow: canvas.reverseArrow(); return true
         case ([.command], "z"): canvas.undo(); return true
         case ([.command, .shift], "z"): canvas.redo(); return true
         case ([.command], "c"): finish(copyImage: true); return true
@@ -368,8 +374,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         default: break
         }
         if mods == [.command], e.keyCode == 51 { trashCapture(); return true }   // ⌘⌫
-        guard mods.isEmpty || mods == [.shift] else { return false }
-        let step: CGFloat = mods == [.shift] ? 10 : 1
+        let pixels = mods.contains(.option) && (123...126).contains(e.keyCode)
+        let other = pixels ? mods.subtracting(.option) : mods
+        guard other.isEmpty || other == [.shift] else { return false }
+        let step: CGFloat = other == [.shift] ? 10 : 1
         switch e.keyCode {
         case 36, 76: finish(copyImage: true); return true                       // Return
         case 53:
@@ -379,10 +387,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             else { finish(copyImage: true) }
             return true
         case 51, 117: canvas.deleteSelection(); return true                     // Delete, Forward Delete
-        case 123: canvas.nudgeSelection(dx: -step, dy: 0); return true
-        case 124: canvas.nudgeSelection(dx: step, dy: 0); return true
-        case 125: canvas.nudgeSelection(dx: 0, dy: -step); return true
-        case 126: canvas.nudgeSelection(dx: 0, dy: step); return true
+        case 123: canvas.nudgeSelection(dx: -step, dy: 0, pixels: pixels); return true
+        case 124: canvas.nudgeSelection(dx: step, dy: 0, pixels: pixels); return true
+        case 125: canvas.nudgeSelection(dx: 0, dy: -step, pixels: pixels); return true
+        case 126: canvas.nudgeSelection(dx: 0, dy: step, pixels: pixels); return true
         default: break
         }
         if let t = settings.tool(forKey: chars) { select(tool: t); return true }

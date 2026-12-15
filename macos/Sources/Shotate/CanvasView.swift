@@ -30,7 +30,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var draft: Mark? { didSet { needsDisplay = true } }
     /// The selected mark while it is being moved or resized, before the change is committed.
     private var live: Mark? { didSet { needsDisplay = true } }
-    private var highlight: (stroke: Highlight, start: CGPoint, axis: Highlight.Axis?)?
+    private var highlight: (stroke: Highlight, start: CGPoint, axis: Highlight.Axis?, mode: NSEvent.ModifierFlags)?
     private var highlights = Highlight.Anchors()
     private var dragOrigin: CGPoint?
     private var dragHandle: Int?
@@ -288,9 +288,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
                                        dy: -0.5 * CGFloat(max(doc.image.width, doc.image.height)))
         let p = imagePoint(e)
         let tolerance = 8 * pixelsPerPoint
-        if e.clickCount == 2, tool != .step, tool != .crop, tool != .pen, labelArrow(at: p) { return }
-        // A selected mark's handles win over every tool, so a fresh arrow can be adjusted right away.
-        if let i = handleIndex(at: p), let m = selectedMark {
+        if e.clickCount == 2, tool != .step, tool != .crop, tool != .pen, tool != .highlight, labelArrow(at: p) { return }
+        // H always starts a new stroke. Switch to Select to adjust a highlight by its corners.
+        if tool != .highlight, let i = handleIndex(at: p), let m = selectedMark {
             dragHandle = i
             live = m
             return
@@ -327,7 +327,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             selectedID = nil
             // Snapping either end to an image guide could collapse a line or turn it into an area.
             let stroke = Highlight(start: p, color: color, size: size, dpi: doc.dpi, pixelsPerPoint: pixelsPerPoint, bounds: doc.bounds)
-            highlight = (stroke, e.locationInWindow, nil)
+            highlight = (stroke, e.locationInWindow, nil, e.modifierFlags.intersection([.option, .shift]))
         case .pen:
             selectedID = nil
             draft = Mark.stroke([p], pressures: e.subtype == .tabletPoint ? [CGFloat(e.pressure)] : [], color: color, size: size)
@@ -344,8 +344,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     override func mouseDragged(with e: NSEvent) {
         if let gesture = highlight {
-            // Hold the transform steady when the edge of the band crosses the image boundary.
-            let sweep = gesture.stroke.drag(to: imagePoint(e), shift: e.modifierFlags.contains(.shift),
+            if gesture.mode.isEmpty {
+                gesture.stroke.trace(to: imagePoint(e), draft: &draft)
+                return
+            }
+            let sweep = gesture.stroke.drag(to: imagePoint(e), shift: gesture.mode.contains(.shift),
                                             viewPoints: (gesture.start, e.locationInWindow))
             highlight?.axis = sweep?.axis
             draft = sweep?.mark
@@ -458,10 +461,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         if let highlight {
             self.highlight = nil
-            // Commit exactly the preview, even if Shift was released just before the mouse.
-            guard let mark = draft, let axis = highlight.axis else { return }
-            draft = nil
-            highlights.active[mark.id] = axis
+            if highlight.mode.isEmpty { highlight.stroke.trace(to: imagePoint(e), draft: &draft) }
+            defer { draft = nil }
+            guard let mark = draft, !mark.rect.isEmpty else { return }
+            if let axis = highlight.axis { highlights.active[mark.id] = axis }
             doc.add(mark)
             selectedID = mark.id
             changed()
@@ -567,9 +570,24 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     override func menu(for e: NSEvent) -> NSMenu? {
         commitText()
-        if let hit = doc.hitTest(imagePoint(e), tolerance: 8 * pixelsPerPoint) { selectedID = hit.id }
-        guard selectedID != nil else { return nil }
+        let point = imagePoint(e)
+        selectedID = doc.hitTest(point, tolerance: 8 * pixelsPerPoint)?.id
         let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = NSValue(point: point)
+        }
+        add("Add Text Here", #selector(addTextHere(_:)))
+        guard let mark = selectedMark else { return menu }
+        if mark.tool == .text {
+            add("Edit Text", #selector(editLabel))
+            add(mark.plainText ? "Show Label Background" : "Use Plain Text", #selector(toggleTextBackground))
+        } else if mark.tool == .arrow {
+            add(mark.text.isEmpty ? "Label Arrow" : "Edit Arrow Label", #selector(editLabel))
+            add("Reverse Arrow", #selector(reverseArrow))
+        }
+        menu.addItem(.separator())
         for (title, action, key) in [("Delete", #selector(deleteSelectionAction), "\u{8}"),
                                      ("Duplicate", #selector(duplicateSelectionAction), "d"),
                                      ("Bring to Front", #selector(bringToFrontAction), "]"),
@@ -581,6 +599,30 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if title == "Duplicate" { menu.addItem(.separator()) }
         }
         return menu
+    }
+
+    @objc private func addTextHere(_ item: NSMenuItem) {
+        guard let point = (item.representedObject as? NSValue)?.pointValue else { return }
+        selectedID = nil
+        beginText(at: point, editing: nil)
+    }
+
+    @objc private func editLabel() {
+        guard let mark = selectedMark else { return }
+        beginText(at: mark.start, editing: mark)
+    }
+
+    @objc private func toggleTextBackground() {
+        guard var mark = selectedMark, mark.tool == .text else { return }
+        mark.plainText.toggle()
+        doc.update(mark)
+        changed()
+    }
+
+    @objc func reverseArrow() {
+        guard let mark = selectedMark, mark.tool == .arrow else { return }
+        doc.update(mark.reversedArrow())
+        changed()
     }
 
     @objc func deleteSelectionAction() { deleteSelection() }
@@ -625,7 +667,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         textWidth = editing?.textWidth ?? wrap
         editingID = editing?.id
         let fontSize = Renderer.fontSize(of: editingMark(text: ""), imageWidth: doc.image.width) / pixelsPerPoint
-        let ink = NSColor(cgColor: Renderer.ink(on: markColor).cgColor) ?? .white
+        let plain = editing?.plainText == true
+        let ink = NSColor(cgColor: (plain ? markColor : Renderer.ink(on: markColor)).cgColor) ?? .white
         // The editor lays text out like the drawn label: the same font, padding, line height and wrap width.
         let editor = LabelEditor(frame: .zero)
         labelUndo = UndoManager()
@@ -649,7 +692,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         editor.placeholder = NSAttributedString(string: "Type, then Return", attributes: attrs.merging(
             [.foregroundColor: ink.withAlphaComponent(0.65)]) { $1 })
         editor.wantsLayer = true
-        editor.layer?.backgroundColor = markColor.cgColor.copy(alpha: 0.92)
+        editor.layer?.backgroundColor = (plain ? Renderer.ink(on: markColor) : markColor).cgColor.copy(alpha: 0.92)
         editor.layer?.cornerRadius = fontSize * 0.35
         editor.delegate = self
         addSubview(editor)
@@ -777,9 +820,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     /// Arrow keys: 1 point, or 10 with Shift.
-    func nudgeSelection(dx: CGFloat, dy: CGFloat) {
+    func nudgeSelection(dx: CGFloat, dy: CGFloat, pixels: Bool = false) {
         guard let m = selectedMark else { return }
-        let moved = m.offset(by: CGVector(dx: dx * pixelsPerPoint, dy: dy * pixelsPerPoint))
+        let scale = pixels ? 1 : pixelsPerPoint
+        let moved = m.offset(by: CGVector(dx: dx * scale, dy: dy * scale))
         doc.update(moved)
         changed(moved: moved)
     }
@@ -810,6 +854,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     private func resizedHighlight(_ m: Mark, to size: StrokeSize) -> Mark {
+        if m.brush != nil {
+            var copy = m
+            copy.size = size
+            return copy.rect.isEmpty ? m : copy
+        }
         let axis = highlights.active[m.id] ?? Highlight.Axis(m)
         highlights.active[m.id] = axis
         return axis.resized(m, to: size, within: doc.bounds)
@@ -819,7 +868,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         size = s
         guard let old = selectedMark else { return }
         var m = old.tool == .highlight ? resizedHighlight(old, to: s) : old
-        m.size = s
+        if m.tool != .highlight { m.size = s }
         if m.tool == .text {
             // A preset replaces a hand-set size, and the wrap width scales with it.
             m.fontSize = nil

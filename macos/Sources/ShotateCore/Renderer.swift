@@ -41,7 +41,7 @@ public enum Renderer {
 
     /// The lines a label draws: its own line breaks, plus wrapping when it has a width.
     static func layout(_ m: Mark, size: CGFloat) -> TextLayout {
-        let ink = ink(on: m.color)
+        let ink = m.plainText ? m.color : ink(on: m.color)
         let width = m.textWidth.map { max($0, size) } ?? 100_000
         let key = "\(size) \(width) \(ink.r) \(ink.g) \(ink.b)\n\(m.text)" as NSString
         if let hit = layouts.object(forKey: key) { return hit }
@@ -225,9 +225,10 @@ public enum Renderer {
         switch m.tool {
         case .text, .step: return textOrStepRect(m, imageWidth: imageWidth).insetBy(dx: -w, dy: -w)
         case .arrow:
-            let r = m.curveBounds.insetBy(dx: -max(w * 4.5, 10), dy: -max(w * 4.5, 10))
+            let head = arrowHead(m, width: w)
+            let r = m.curveBounds.insetBy(dx: -head, dy: -head)
             return arrowLabel(of: m, imageWidth: imageWidth).map { r.union(extent(of: $0, imageWidth: imageWidth)) } ?? r
-        case .highlight: return m.rect  // A fill has no stroke outside its rectangle.
+        case .highlight: return m.rect
         case .pen: return m.rect.insetBy(dx: -w * 1.5, dy: -w * 1.5)
         default: return m.rect.insetBy(dx: -w, dy: -w)
         }
@@ -250,8 +251,20 @@ public enum Renderer {
             ctx.strokeEllipse(in: m.rect)
         case .highlight:
             // Keep text legible on both light and dark pages, including in the editor's transparent mark layers.
-            ctx.setFillColor(m.color.with(alpha: 0.24).cgColor)
-            ctx.fill(m.rect)
+            let ink = m.color.with(alpha: 0.24).cgColor
+            if let brush = m.brush {
+                ctx.clip(to: brush.clip)
+                ctx.setStrokeColor(ink)
+                ctx.setLineWidth(brush.width(m.size))
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                // Paint once so a stroke crossing itself keeps the same opacity.
+                ctx.addLines(between: m.points)
+                ctx.strokePath()
+            } else {
+                ctx.setFillColor(ink)
+                ctx.fill(m.rect)
+            }
         case .redact:
             // Rounded corners and antialiased edges would leave some source pixels visible.
             ctx.setFillColor(CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1))
@@ -269,10 +282,12 @@ public enum Renderer {
             let r = textOrStepRect(m, imageWidth: imageWidth)
             let size = fontSize(of: m, imageWidth: imageWidth)
             shadow(in: ctx, drop: size * 0.06, blur: size * 0.3)
-            ctx.setFillColor(m.color.cgColor)
-            ctx.addPath(CGPath(roundedRect: r, cornerWidth: size * 0.35, cornerHeight: size * 0.35, transform: nil))
-            ctx.fillPath()
-            ctx.setShadow(offset: .zero, blur: 0)
+            if !m.plainText {
+                ctx.setFillColor(m.color.cgColor)
+                ctx.addPath(CGPath(roundedRect: r, cornerWidth: size * 0.35, cornerHeight: size * 0.35, transform: nil))
+                ctx.fillPath()
+                ctx.setShadow(offset: .zero, blur: 0)
+            }
             for (i, l) in layout(m, size: size).lines.enumerated() {
                 var descent: CGFloat = 0
                 _ = CTLineGetTypographicBounds(l, nil, &descent, nil)
@@ -314,9 +329,15 @@ public enum Renderer {
         ctx.setShadow(offset: CGSize(width: 0, height: -drop * s), blur: blur * s, color: CGColor(gray: 0, alpha: 0.35))
     }
 
-    static func drawArrow(_ m: Mark, width w: CGFloat, in ctx: CGContext) {
+    static func arrowHead(_ m: Mark, width: CGFloat) -> CGFloat {
+        min(max(width * 4.5, 10), hypot(m.end.x - m.start.x, m.end.y - m.start.y) * 0.45)
+    }
+
+    static func drawArrow(_ m: Mark, width: CGFloat, in ctx: CGContext) {
         let a = m.start, b = m.end, color = m.color
-        let head = max(w * 4.5, 10)
+        let head = arrowHead(m, width: width)
+        guard head > 0 else { return }
+        let w = min(width, head / 3)
         // A curve stops where the head begins: split it at the point about the head's length from the
         // tip, and aim the head from there so line and head meet on its axis.
         var split = (t: CGFloat(1), control: m.control)
