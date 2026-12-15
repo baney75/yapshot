@@ -24,6 +24,7 @@ enum AgentProtocol {
 @MainActor
 final class AgentControl: NSObject {
     private weak var app: AppDelegate?
+    private var invitation: MediaRequestPanel?
     /// Requests waiting for the recording to be saved.
     private var waitingForSave: [String] = []
     /// How the last agent recording ended, when no `stop` was waiting for it (it failed, or the
@@ -59,6 +60,19 @@ final class AgentControl: NSObject {
         // collide with the one the user is about to start.
         guard !app.capturing || command == "open" || command == "stop" else {
             return fail(id, "The user is picking something to capture right now. Try again in a moment.")
+        }
+        if command == "request" {
+            guard let kind = r["kind"] as? String, let message = r["message"] as? String,
+                  let request = MediaRequest(kind, message: message) else { return fail(id, "Invalid media request.") }
+            guard app.canInvite, invitation?.isVisible != true else { return fail(id, "Yapshot is busy. Try again later.") }
+            let panel = MediaRequestPanel(request: request, isAllowed: { [weak app] in app?.canInvite == true }) { [weak app] in
+                if request.kind == .audio { app?.showVoiceNotes() }
+                else { app?.startPhone(video: request.kind == .video) }
+            }
+            invitation = panel
+            panel.orderFrontRegardless()
+            reply(id, ["requested": kind])
+            return
         }
         guard ScreenRecording.isGranted || command == "open" else {
             return fail(id, "Yapshot doesn't have Screen Recording permission. Open Yapshot's setup (yapshot://welcome).")

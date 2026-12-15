@@ -20,7 +20,7 @@ public enum MarkSpec {
 
     static let colors = ["red": 0, "amber": 1, "yellow": 1, "blue": 2, "green": 3, "purple": 4, "white": 5]
 
-    public static func marks(from data: Data, imageHeight: Int) throws -> [Mark] {
+    public static func marks(from data: Data, imageHeight: Int, imageWidth: Int? = nil, dpi: CGFloat = 72) throws -> [Mark] {
         guard let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw Failure(message: "Marks must be a JSON array of objects.")
         }
@@ -44,6 +44,17 @@ public enum MarkSpec {
             case .arrow:
                 return Mark(tool: .arrow, color: color, size: size, start: try point(o["from"], "from", i),
                             end: try point(o["to"], "to", i), text: text, bend: CGFloat(numbers(o["bend"])?.first ?? 0))
+            case .highlight where o["points"] != nil:
+                guard let raw = o["points"] as? [Any], raw.count >= 2, o["rect"] == nil else {
+                    throw Failure(message: "A freehand highlight needs at least two points and no rect.")
+                }
+                let points = try raw.map { try point($0, "points", i) }
+                let bounds = CGRect(x: 0, y: 0, width: imageWidth ?? Int(Int32.max), height: imageHeight)
+                let stroke = Highlight(start: points[0], color: color, size: size, dpi: dpi, pixelsPerPoint: 0, bounds: bounds)
+                var mark: Mark?
+                for p in points.dropFirst() { stroke.trace(to: p, draft: &mark) }
+                guard let mark, !mark.rect.isEmpty else { throw Failure(message: "Highlight has no visible length.") }
+                return mark
             case .box, .ellipse, .highlight, .redact:
                 guard let r = numbers(o["rect"]), r.count == 4 else { throw Failure(message: "Mark \(i + 1): rect must be [x, y, w, h].") }
                 return Mark(tool: tool, color: color, size: size, start: CGPoint(x: r[0], y: h - r[1]),
@@ -52,8 +63,10 @@ public enum MarkSpec {
                 guard !text.isEmpty else { throw Failure(message: "Mark \(i + 1): text needs \"text\".") }
                 let width = numbers(o["width"])?.first.map { CGFloat($0) }
                 let font = numbers(o["fontSize"])?.first.map { CGFloat($0) }
-                return Mark(tool: .text, color: color, size: size, start: try point(o["at"], "at", i), end: .zero,
-                            text: text, fontSize: font, textWidth: width)
+                var label = Mark(tool: .text, color: color, size: size, start: try point(o["at"], "at", i), end: .zero,
+                                 text: text, fontSize: font, textWidth: width)
+                label.plainText = o["plain"] as? Bool == true
+                return label
             case .step:
                 return Mark(tool: .step, color: color, size: size, start: try point(o["at"], "at", i), end: .zero)
             case .pen:
