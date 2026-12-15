@@ -91,6 +91,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         if ScreenRecording.isGranted { result.insert(.screen) }
         if AXIsProcessTrusted() { result.insert(.accessibility) }
         if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { result.insert(.microphone) }
+        if AVCaptureDevice.authorizationStatus(for: .video) == .authorized { result.insert(.camera) }
         return result
     }
 
@@ -150,8 +151,9 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         flow.approve()
         attempt += 1
         let token = attempt
-        if step == .microphone && AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
+        let media: AVMediaType = step == .camera ? .video : .audio
+        if (step == .microphone || step == .camera) && AVCaptureDevice.authorizationStatus(for: media) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: media) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.attempt == token else { return }
                     self.flow.refresh(self.grants())
@@ -169,6 +171,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
             armResume()
         case .accessibility: pane = "Accessibility"
         case .microphone: pane = "Microphone"
+        case .camera: pane = "Camera"
         }
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")!
         let cold = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty
@@ -241,7 +244,7 @@ private struct WelcomePage: View {
             HStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(step.map { "Step \($0.rawValue + 1) of 3  ·  \($0 == .screen ? "Required" : "Optional")" } ?? "Setup complete")
+                    Text(step.map { "Step \($0.rawValue + 1) of \(Step.allCases.count)  ·  \($0 == .screen ? "Required" : "Optional")" } ?? "Setup complete")
                         .font(.callout).foregroundStyle(.secondary)
                     Text(title).font(.title.bold())
                 }
@@ -255,7 +258,7 @@ private struct WelcomePage: View {
             if let step {
                 Text(detail(step)).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
                 if flow.approving != nil {
-                    Label(step == .microphone ? "Allow microphone access in macOS." :
+                    Label(step == .microphone || step == .camera ? "Allow \(title.lowercased()) access in macOS." :
                           "Drag Yapshot into the list if missing, then turn it on.", systemImage: "hand.draw")
                         .foregroundStyle(.secondary)
                 } else if step == .screen {
@@ -307,6 +310,7 @@ private struct WelcomePage: View {
         case .screen: "Screen Recording"
         case .accessibility: "Accessibility"
         case .microphone: "Microphone"
+        case .camera: "Camera"
         case nil: "Ready to capture"
         }
     }
@@ -324,6 +328,8 @@ private struct WelcomePage: View {
             return text
         case .accessibility:
             return "After you choose a screenshot, Yapshot presses ⌘V in the app you were using. It never reads what you type. Skip this if you only paste the latest capture."
+        case .camera:
+            return "Copy an iPhone photo or silent video with Continuity Camera. Yapshot uses only your iPhone camera, only during captures you start. You can also allow access on first use."
         case .microphone:
             return "Record voice notes and copy them as audio files. Yapshot listens only while you record a note. It never transcribes your voice or adds sound to screen recordings."
         }

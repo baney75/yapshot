@@ -37,13 +37,14 @@ public struct Settings: Equatable {
     public static let defaultVoiceFolder = URL(fileURLWithPath: NSHomeDirectory() + "/Music/Voice Notes", isDirectory: true)
     public static let defaultShortcut = "cmd+shift+s"
     public static let actions = ["captureRedact", "captureArea", "captureWindow", "captureScreen", "recordArea", "recordScreen", "recordApp",
-                                 "voiceNote"]
+                                 "voiceNote", "phonePhoto", "phoneVideo"]
     /// The record actions: pressed again while recording, any of them stops it.
     public static let recordActions: Set<String> = ["recordArea", "recordScreen", "recordApp"]
     public static let defaultShortcuts = ["captureRedact": "", "captureArea": defaultShortcut, "captureWindow": "",
                                           "captureScreen": "cmd+ctrl+shift+s", "recordArea": "cmd+shift+r",
                                           "recordScreen": "cmd+ctrl+shift+r", "recordApp": "cmd+shift+d",
-                                          "voiceNote": "cmd+shift+m"]
+                                          "voiceNote": "cmd+shift+m", "phonePhoto": "cmd+ctrl+p",
+                                          "phoneVideo": "cmd+ctrl+v"]
     /// The 0.14.0 shortcut pair where voice notes briefly took ⇧⌘R from recordArea.
     static let legacyV14RecordAreaShortcut = "cmd+option+shift+r"
     static let legacyV14VoiceNoteShortcut = "cmd+shift+r"
@@ -303,6 +304,8 @@ public struct Settings: Equatable {
 
     /// "Yapshot Recording 2026-10-10 at 14.03.22.mp4" in the save folder; adds " 2", " 3" on a clash.
     public func newRecordingURL(date: Date = Date()) -> URL { newURL("Yapshot Recording", "mp4", date) }
+
+    public func newPhoneVideoURL() -> URL { newURL("Yapshot iPhone", "mov", Date()) }
 
     /// "Voice Note 2026-10-10 at 14.03.22.m4a" in the voice notes folder; adds " 2", " 3" on a clash.
     public func newVoiceNoteURL(date: Date = Date()) -> URL { newURL("Voice Note", voiceQuality.ext, date, in: voiceFolder) }
