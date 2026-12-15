@@ -12,6 +12,6 @@ let package = Package(
         .target(name: "ShotateCore"),
         // The menu bar app: capture, editor window, hotkeys.
         .executableTarget(name: "Shotate", dependencies: ["ShotateCore"]),
-        .testTarget(name: "ShotateCoreTests", dependencies: ["ShotateCore"]),
+        .testTarget(name: "ShotateCoreTests", dependencies: ["ShotateCore", "Shotate"]),
     ]
 )

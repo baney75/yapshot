@@ -35,6 +35,11 @@ final class PermissionSetupTests: XCTestCase {
         flow.skip()
         XCTAssertEqual(flow.current, .microphone)
         flow.skip()
+        XCTAssertEqual(flow.current, .camera)
+        flow.approve()
+        XCTAssertFalse(flow.showDragIcon(settingsVisible: true))
+        flow.cancel()
+        flow.skip()
         XCTAssertNil(flow.current)
         XCTAssertEqual(flow.granted, [.screen])
     }

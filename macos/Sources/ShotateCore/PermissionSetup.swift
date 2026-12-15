@@ -1,7 +1,7 @@
 /// A drop is only a request. Advance when macOS reports the grant, or on an explicit skip.
 public struct PermissionSetup: Equatable {
     public enum Step: Int, CaseIterable {
-        case screen, accessibility, microphone
+        case screen, accessibility, microphone, camera
     }
 
     public private(set) var granted: Set<Step>

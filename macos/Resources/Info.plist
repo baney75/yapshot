@@ -14,6 +14,8 @@
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCameraUseContinuityCameraDeviceType</key><true/>
+  <key>NSCameraUsageDescription</key><string>Yapshot uses your iPhone camera only when you request a photo or silent video to copy.</string>
   <key>NSMicrophoneUsageDescription</key><string>Yapshot records your voice only while a voice note you started is recording. Screen recordings have no sound.</string>
   <key>NSHumanReadableCopyright</key><string>© 2026 Donovan Baney (@baney75). MIT License.</string>
   <key>CFBundleURLTypes</key>

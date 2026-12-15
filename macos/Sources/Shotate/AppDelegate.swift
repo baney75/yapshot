@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The last other app you were in, to get focus back when the last editor closes.
     private var returnTo: NSRunningApplication?
     private var statusItem: NSStatusItem?
+    private var phone: PhoneCapture?
     private var hotkeys = Hotkeys()
     private var recordingShortcut = false
     private var settingsWindow: SettingsWindowController?
@@ -30,7 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let actionTitles = ["captureRedact": "Capture & Redact", "captureArea": "Capture Area", "captureWindow": "Capture Window",
                                "captureScreen": "Capture Full Screen", "recordArea": "Record Area",
                                "recordScreen": "Record Full Screen", "recordApp": "Record App",
-                               "voiceNote": "Quick Voice Note"]
+                               "voiceNote": "Quick Voice Note", "phonePhoto": "Copy iPhone Photo",
+                               "phoneVideo": "Record iPhone Video"]
     var settings = Settings()
     private(set) lazy var updater = Updater { [weak self] in self?.settings ?? Settings() }
     private lazy var pastePicker: PastePicker = {
@@ -103,6 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.addButton(withTitle: "Keep Editing")
             alert.addButton(withTitle: "Discard and Quit")
             guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
+        if let phone {
+            phone.quitAfterSaving = true
+            phone.stop()
+            return .terminateCancel
         }
         editors.forEach { $0.saveEdits() }
         // Recording, or stopped but still writing its stills and note: finish first.
@@ -317,6 +324,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "recordApp": { [weak self] in self?.toggleRecording(.app) },
             // Independent of screen recording: both can run at once.
             "voiceNote": { QuickVoiceNote.shared.toggle() },
+            "phonePhoto": { [weak self] in self?.phonePhoto() },
+            "phoneVideo": { [weak self] in self?.phoneVideo() },
         ]
         var taken: [String] = [], clashes: [String] = []
         // Another app's shortcut is reported once, not at every launch: the person may never have
@@ -681,6 +690,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   item("Capture Full Screen", #selector(captureScreen), shortcut: "captureScreen")]
                   + record + [
                   .separator(),
+                  item("Copy iPhone Photo", #selector(phonePhoto), shortcut: "phonePhoto"),
+                  item(phone?.video == true ? "Stop iPhone Video" : "Record iPhone Video",
+                       #selector(phoneVideo), shortcut: "phoneVideo"),
+                  .separator(),
                   NSMenuItem(title: "Voice Notes…", action: #selector(showVoiceNotes), keyEquivalent: ""),
                   scriptsItem(),
                   .separator(),
@@ -765,6 +778,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func captureArea() { capture(.area) }
     @objc func captureWindow() { capture(.window) }
     @objc func captureScreen() { capture(.screen) }
+    @objc private func phonePhoto() { startPhone(video: false) }
+    @objc private func phoneVideo() {
+        if let phone, phone.video { phone.stop() } else { startPhone(video: true) }
+    }
+
+    private func startPhone(video: Bool) {
+        guard phone == nil else { return NSSound.beep() }
+        let capture = PhoneCapture(video: video) { [weak self] message in
+            self?.phone = nil
+            self?.pastePicker.update()
+            if let message { Alerts.show("iPhone capture failed", message) }
+        }
+        phone = capture
+        capture.start(settings: settings)
+    }
+
     @objc func recordArea() { toggleRecording(.area) }
     @objc func recordScreen() { toggleRecording(.screen) }
     @objc func recordApp() { toggleRecording(.app) }

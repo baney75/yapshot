@@ -82,6 +82,7 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 | --- | --- |
 | **Capture** | Area, window or full screen from a global shortcut, the menu bar, or `yapshot://` URLs |
 | **Record the screen** | On a Mac with macOS 15 or later: ⇧⌘R records an area you drag (Space picks a window), ⌃⇧⌘R the whole screen the pointer is on. A small bar shows the time and a Stop button, and a red outline marks a recorded area; neither is in the video. Press any record shortcut again, or click Stop, and the MP4 is saved to your screenshots folder and copied as a file. No Finder window opens. Video only: screen recordings never use the microphone |
+| **iPhone camera** | On a Mac, ⇧⌘1 copies a still from Continuity Camera. ⇧⌘2 starts a silent video. Press it again to save and copy the MOV file. See [iPhone camera](#iphone-camera) |
 | **Voice notes** | On a Mac: ⇧⌘M from any app starts recording your voice, and pressing it again stops and copies the audio file to the clipboard. **Voice Notes…** in the menu keeps them all. See [Voice notes](#voice-notes) |
 | **Record an app for a demo and a bug report** | ⇧⌘D, then click a window: Yapshot records every window of that app (nothing else on screen) into a folder with the MP4, stills (first and last frames, and up to 6 more, one 0.6 s after each click, skipped when it would land within 0.8 s of an earlier still, so a click within 0.8 s of the previous click with a still, or in the first half second, gets none; with no clicks, a few evenly spaced ones), what the app wrote meanwhile to the system log and to its own log files, any crash report, and `debug.md`. When you stop, `debug.md` is copied: paste it into a coding agent or an issue and it has the errors, the app's log lines and the paths to the video and stills. The video is ready to share as a demo |
 | **Scripts from AI agents** | Claude Code, Codex, Cursor or Claude Desktop can send you a script over MCP (local only). It opens in a teleprompter that scrolls while you record a voice note, and the agent can list your saved recordings. `yapshot mcp install` connects them. See [docs/agents.md](docs/agents.md#mcp-server) |
@@ -128,6 +129,19 @@ the thickness of the selected highlight.
 On Windows and Linux, use Ctrl where this table shows ⌘ (Ctrl+Backspace moves a capture to the
 Trash, Ctrl+Y also redoes). Tool letters can be changed in Settings or the
 [config file](#configuration).
+
+## iPhone camera
+
+Lock your iPhone and aim its rear camera. Keep it near your Mac with
+[Continuity Camera](https://support.apple.com/en-us/102546) enabled or connect it by USB.
+Allow Camera access when asked. Yapshot only uses the iPhone camera.
+
+- **⇧⌘1** copies the first frame directly to the clipboard. Paste with ⌘V. No photo file is saved.
+- **⇧⌘2** starts a silent recording. Press it again or click **Stop iPhone Video** in the menu bar.
+  Yapshot saves the MOV in your screenshots folder and copies the file.
+
+Click **Connecting to iPhone…** to cancel. Both shortcuts always copy on success.
+Change or disable either one in **Settings… > Shortcuts**.
 
 ## Voice notes
 
@@ -188,7 +202,8 @@ On **macOS**, Welcome shows one permission at a time. Click **Approve** for **Sc
 Drag the small Yapshot icon into the list in System Settings if needed and turn on the switch.
 Yapshot returns to setup when it sees the grant. If macOS needs a restart of the app, choose
 **Relaunch Yapshot**. **Accessibility** lets the paste chooser press ⌘V for you. **Microphone**
-uses the macOS prompt for voice notes. You can skip either optional step.
+uses the macOS prompt for voice notes. **Camera** lets you capture from an iPhone.
+You can skip all three optional steps.
 
 macOS ties that permission to the app's code signature. Yapshot's installer creates a local signing
 certificate the first time it runs, kept in its own keychain under
@@ -220,7 +235,9 @@ moment the file is saved, so there is nothing to restart. Settings from earlier 
     "recordArea": "cmd+shift+r",
     "recordScreen": "cmd+ctrl+shift+r",
     "recordApp": "cmd+shift+d",
-    "voiceNote": "cmd+shift+m"
+    "voiceNote": "cmd+shift+m",
+    "phonePhoto": "cmd+shift+1",
+    "phoneVideo": "cmd+shift+2"
   },
   "voiceFolder": "~/Music/Voice Notes",
   "voiceQuality": "aac",
@@ -240,7 +257,7 @@ moment the file is saved, so there is nothing to restart. Settings from earlier 
 | `saveFolder` | Where captures are saved. `~` works. Settings offers Pictures › Screenshots, Desktop, Downloads or any folder. |
 | `copyOnCapture` | Put every capture on the clipboard as soon as it's taken. |
 | `showMenuBarIcon` | Show the menu bar icon. URLs and shortcuts work either way. |
-| `shortcuts` | Global shortcuts for `captureArea`, `captureRedact` (macOS 14 or later), `captureWindow`, `captureScreen`, and on macOS 15 `recordArea`, `recordScreen` and `recordApp` (any record shortcut again stops recording), and on macOS `voiceNote`. An empty string turns one off. A shortcut added in a new version starts off if your file already uses its keys. |
+| `shortcuts` | Global shortcuts for `captureArea`, `captureRedact` (macOS 14 or later), `captureWindow`, `captureScreen`, and on macOS 15 `recordArea`, `recordScreen` and `recordApp` (any record shortcut again stops recording), and on macOS `voiceNote`, `phonePhoto` and `phoneVideo`. An empty string turns one off. A shortcut added in a new version starts off if your file already uses its keys. |
 | `commands` | Extra global shortcuts that run a shell command in your login shell. |
 | `voiceFolder` | macOS: where voice notes are saved. `~` works. |
 | `voiceQuality` | macOS: `aac`, `alac` (Apple Lossless) or `wav`. |
