@@ -335,7 +335,7 @@ final class ShortcutsPane: SettingsPane {
         if let other = Settings.actions.first(where: { $0 != name && settings.shortcut($0) == key }) {
             return "\(key.displayString) is used by \(AppDelegate.actionTitles[other] ?? other)."
         }
-        if settings.commandHotkeys.keys.contains(where: { $0 != previousCommand && Shortcut($0) == key }) {
+        if name != nil, settings.commandHotkeys.keys.contains(where: { $0 != previousCommand && Shortcut($0) == key }) {
             return "\(key.displayString) is assigned in Commands."
         }
         if let previousCommand, settings.commandHotkeys[previousCommand] != nil, Shortcut(previousCommand) == key { return nil }
@@ -514,7 +514,7 @@ final class CommandsPane: SettingsPane {
         field.action = #selector(save)
         remove.target = row
         remove.action = #selector(CommandRow.removeSelf)
-        row.onRemove = { [weak self] in self?.save() }
+        row.onRemove = { [weak self] in self?.save(); self?.reload() }
         return row
     }
 
@@ -525,25 +525,32 @@ final class CommandsPane: SettingsPane {
         view.window?.makeFirstResponder((r as? CommandRow)?.field)
     }
 
-    /// Rows with both a shortcut and a command are saved; incomplete rows wait on screen.
+    /// Compare proposed rows with one another. Old aliases only establish who owns the keys now.
+    static func conflict(in rows: [(keys: String, command: String, saved: String)], settings: Settings,
+                         available: (Shortcut) -> Bool = Hotkeys.available) -> (Int, String)? {
+        var seen: [Shortcut: Int] = [:]
+        for (i, row) in rows.enumerated() where !row.keys.isEmpty && !row.command.isEmpty {
+            if let key = Shortcut(row.keys), let index = seen.updateValue(i, forKey: key) {
+                return (i, "These keys are also assigned to command \(index + 1).")
+            }
+            if let reason = ShortcutsPane.conflict(row.keys, for: nil, settings: settings,
+                                                   previousCommand: row.saved, available: available) { return (i, reason) }
+        }
+        return nil
+    }
+
+    /// Incomplete commands wait on screen.
     @objc private func save() {
         guard let settings = app?.settings else { return }
         let rows = list.arrangedSubviews.compactMap { $0 as? CommandRow }
-        var map: [String: String] = [:]
-        var seen: [Shortcut: Int] = [:]
-        for (i, row) in rows.enumerated() {
-            let keys = row.recorder?.value ?? ""
-            let command = row.field?.stringValue.trimmingCharacters(in: .whitespaces) ?? ""
-            guard !keys.isEmpty, !command.isEmpty else { continue }
-            let duplicate = Shortcut(keys).flatMap { seen[$0] }.map { "These keys are also assigned to command \($0)." }
-            if let reason = duplicate ?? ShortcutsPane.conflict(keys, for: nil, settings: settings, previousCommand: row.savedKey) {
-                row.recorder?.value = row.savedKey
-                Alerts.show("Command \(i + 1) needs another shortcut", reason)
-                return
-            }
-            if let key = Shortcut(keys) { seen[key] = i + 1 }
-            map[keys] = command
+        let proposed = rows.map { ($0.recorder?.value ?? "", $0.field?.stringValue.trimmingCharacters(in: .whitespaces) ?? "", $0.savedKey) }
+        if let (i, reason) = Self.conflict(in: proposed, settings: settings) {
+            rows[i].recorder?.value = rows[i].savedKey
+            Alerts.show("Command \(i + 1) needs another shortcut", reason)
+            return
         }
+        var map: [String: String] = [:]
+        for (keys, command, _) in proposed where !keys.isEmpty && !command.isEmpty { map[keys] = command }
         for row in rows {
             let value = row.recorder?.value ?? ""
             row.savedKey = map[value] == nil ? "" : value
