@@ -82,7 +82,7 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 | --- | --- |
 | **Capture** | Area, window or full screen from a global shortcut, the menu bar, or `yapshot://` URLs |
 | **Record the screen** | On a Mac with macOS 15 or later: ⇧⌘R records an area you drag (Space picks a window), ⌃⇧⌘R the whole screen the pointer is on. A small bar shows the time and a Stop button, and a red outline marks a recorded area; neither is in the video. Press any record shortcut again, or click Stop, and the MP4 is saved to your screenshots folder and copied as a file. No Finder window opens. Video only: screen recordings never use the microphone |
-| **iPhone camera** | On a Mac, ⌃⌘P copies a still from Continuity Camera. ⌃⌘V starts a silent video. Press it again to save and copy the MOV file. See [iPhone camera](#iphone-camera) |
+| **iPhone camera** | On a Mac, ⌃⌘Y opens a photo preview and ⌃⌘V opens a silent video preview. See [iPhone camera](#iphone-camera) |
 | **Voice notes** | On a Mac: ⇧⌘M from any app starts recording your voice, and pressing it again stops and copies the audio file to the clipboard. **Voice Notes…** in the menu keeps them all. See [Voice notes](#voice-notes) |
 | **Record an app for a demo and a bug report** | ⇧⌘D, then click a window: Yapshot records every window of that app (nothing else on screen) into a folder with the MP4, stills (first and last frames, and up to 6 more, one 0.6 s after each click, skipped when it would land within 0.8 s of an earlier still, so a click within 0.8 s of the previous click with a still, or in the first half second, gets none; with no clicks, a few evenly spaced ones), what the app wrote meanwhile to the system log and to its own log files, any crash report, and `debug.md`. When you stop, `debug.md` is copied: paste it into a coding agent or an issue and it has the errors, the app's log lines and the paths to the video and stills. The video is ready to share as a demo |
 | **Scripts from AI agents** | Claude Code, Codex, Cursor or Claude Desktop can send you a script over MCP (local only). It opens in a teleprompter that scrolls while you record a voice note, and the agent can list your saved recordings. `yapshot mcp install` connects them. See [docs/agents.md](docs/agents.md#mcp-server) |
@@ -134,10 +134,10 @@ Trash, Ctrl+Y also redoes). Tool letters can be changed in Settings or the
 
 Lock your iPhone and aim its rear camera. Keep it near your Mac with [Continuity Camera](https://support.apple.com/en-us/102546) enabled or connect it by USB. Allow Camera access when asked.
 
-- **⌃⌘P** copies the first frame directly to the clipboard. Paste with ⌘V. No photo file is saved.
-- **⌃⌘V** starts a silent recording. Press it again or click **Stop iPhone Video** to save the MOV in your screenshots folder and copy the file.
+- **⌃⌘Y** opens a live preview. Click **Take Photo** to copy a fresh frame. Paste with ⌘V. No photo file is saved.
+- **⌃⌘V** opens the video preview. Click **Record** to start a silent recording, then **Stop** to save the MOV in your screenshots folder and copy the file.
 
-Click **Connecting to iPhone…** to cancel. Change either shortcut in **Settings… > Shortcuts**.
+Close the preview to cancel before capturing. Closing during recording saves the clip. Change either shortcut in **Settings… > Shortcuts**.
 
 ## Voice notes
 
@@ -231,7 +231,7 @@ moment the file is saved, so there is nothing to restart. Settings from earlier 
     "recordScreen": "cmd+ctrl+shift+r",
     "recordApp": "cmd+shift+d",
     "voiceNote": "cmd+shift+m",
-    "phonePhoto": "cmd+ctrl+p",
+    "phonePhoto": "cmd+ctrl+y",
     "phoneVideo": "cmd+ctrl+v"
   },
   "voiceFolder": "~/Music/Voice Notes",

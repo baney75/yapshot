@@ -329,7 +329,7 @@ private struct WelcomePage: View {
         case .accessibility:
             return "After you choose a screenshot, Yapshot presses ⌘V in the app you were using. It never reads what you type. Skip this if you only paste the latest capture."
         case .camera:
-            return "Copy an iPhone photo or silent video with Continuity Camera. Yapshot uses only your iPhone camera, only during captures you start. You can also allow access on first use."
+            return "Copy an iPhone photo or silent video with Continuity Camera. The iPhone camera runs while the preview is open. Choose Take Photo or Record to capture. You can also allow access on first use."
         case .microphone:
             return "Record voice notes and copy them as audio files. Yapshot listens only while you record a note. It never transcribes your voice or adds sound to screen recordings."
         }
