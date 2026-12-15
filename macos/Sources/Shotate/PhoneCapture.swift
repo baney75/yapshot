@@ -6,13 +6,15 @@ import VideoToolbox
 /// One instance per gesture. A late frame, grant or movie callback can only reach its own capture.
 @MainActor
 final class PhoneCapture: NSObject {
-    private enum Phase { case connecting, starting, recording, cancelling, saving, finished }
+    private enum Phase { case connecting, preview, taking, starting, recording, cancelling, saving, finished }
     private var phase = Phase.connecting
-    private var badge: NSStatusItem?
+    private var panel: PhonePreview?
+    private var take: (() -> Void)?
     private let camera = PhoneCamera()
     private let clipboard: NSPasteboard
     private let done: (String?) -> Void
     let video: Bool
+    var isRecording: Bool { phase == .recording }
     private var failure: String?
 
     init(video: Bool, clipboard: NSPasteboard = .general, done: @escaping (String?) -> Void) {
@@ -22,61 +24,84 @@ final class PhoneCapture: NSObject {
     }
 
     func start(settings: Settings) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        badge = item
-        item.button?.title = "Connecting to iPhone…"
-        item.button?.target = self
-        item.button?.action = #selector(stop)
-        item.button?.toolTip = "Cancel iPhone capture"
+        panel = PhonePreview(self)
+        present()
         Task { [self] in
+            guard phase == .connecting else { return }
             let status = AVCaptureDevice.authorizationStatus(for: .video)
             let allowed = status == .notDetermined ? await AVCaptureDevice.requestAccess(for: .video) : status == .authorized
             guard phase == .connecting else { return }
             guard allowed else { return finish(error: "Allow Yapshot in System Settings > Privacy & Security > Camera.") }
             camera.start(owner: self, folder: video ? settings.saveFolder : nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.startupExpired() }
+            deadline()
+        }
+    }
+
+    func present() {
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
+    }
+
+    private func deadline() {
+        let expected = phase
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self, self.phase == expected || (expected == .starting && self.phase == .cancelling) else { return }
+            self.startupExpired()
         }
     }
 
     func startupExpired() {
-        guard phase == .connecting || phase == .starting || phase == .cancelling else { return }
+        guard [.connecting, .taking, .starting, .cancelling].contains(phase) else { return }
         finish(error: phase == .cancelling ? failure : "The iPhone camera did not respond. Lock your iPhone and try again.")
     }
 
     fileprivate func interrupted(_ reason: String) { failure = reason; stop() }
 
-    // Claim the recording on main before issuing start. Stop and Quit must wait for its delegate.
-    func beginMovie(_ start: () -> Void) {
+    func ready(_ layer: AVCaptureVideoPreviewLayer?, take: @escaping () -> Void) {
         guard phase == .connecting else { return }
-        phase = .starting
-        start()
+        phase = .preview
+        self.take = take
+        if let layer { panel?.show(layer) }
+    }
+
+    func confirm() {
+        guard phase == .preview, let take else { return }
+        self.take = nil
+        phase = video ? .starting : .taking
+        panel?.busy(video ? "Starting recording…" : "Taking photo…")
+        deadline()
+        take()
+    }
+
+    func photoTaken(_ data: Data) {
+        guard phase == .taking else { return }
+        finish(.photo(data))
     }
 
     func recording() {
         if phase == .cancelling { return camera.stopMovie() }
         guard phase == .starting else { return }
         phase = .recording
-        badge?.button?.title = "◼ Stop iPhone Video"
-        badge?.button?.toolTip = "Stop recording and copy the video"
+        panel?.recording()
     }
 
     @objc func stop() {
         switch phase {
-        case .connecting: finish(error: failure)
+        case .connecting, .preview, .taking: finish(error: failure)
         case .starting:
             phase = .cancelling
-            badge?.button?.title = "Cancelling…"
+            panel?.busy("Cancelling…")
             camera.stopMovie()
         case .recording:
             phase = .saving
-            badge?.button?.title = "Saving iPhone Video…"
+            panel?.busy("Saving iPhone video…")
             camera.stopMovie()
         case .saving, .cancelling, .finished: break
         }
     }
 
     func movieFinished(_ file: URL, error: Error?) {
-        guard phase != .finished else { return }
+        guard video, [.starting, .recording, .saving, .cancelling].contains(phase) else { return }
         do {
             if phase == .cancelling {
                 if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
@@ -96,7 +121,9 @@ final class PhoneCapture: NSObject {
         guard phase != .finished else { return }
         camera.close(discard: phase == .starting || phase == .cancelling)
         phase = .finished
-        if let badge { NSStatusBar.system.removeStatusItem(badge) }
+        take = nil
+        panel?.close()
+        panel = nil
         var message = error
         if let result, error == nil {
             clipboard.clearContents()
@@ -143,32 +170,45 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
                 guard session.canAddInput(input) else { return fail("The iPhone camera is busy.") }
                 session.addInput(input)
                 if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
-                if let folder {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let frames = AVCaptureVideoDataOutput()
+                if folder != nil {
                     let output = AVCaptureMovieFileOutput()
                     guard session.canAddOutput(output) else { return fail("Can't record video from this iPhone.") }
                     session.addOutput(output)
                     movie = output
                 } else {
-                    let output = AVCaptureVideoDataOutput()
+                    let output = frames
                     guard session.canAddOutput(output) else { return fail("Can't capture a frame from this iPhone.") }
                     output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-                    output.setSampleBufferDelegate(self, queue: Self.queue)
                     session.addOutput(output)
                 }
                 guard !cancellation.isCancelled else { return }
+                let layer = AVCaptureVideoPreviewLayer(session: session)
+                guard layer.connection != nil else { return fail("Can't preview this iPhone camera.") }
                 session.startRunning()
                 guard session.isRunning else { return fail("Can't start the iPhone camera.") }
-                if let folder, let movie, !cancellation.isCancelled {
-                    let temp = folder.appendingPathComponent(".\(UUID().uuidString).mov")
-                    staging = temp
-                    DispatchQueue.main.async {
-                        self.owner?.beginMovie {
-                            Self.queue.async { movie.startRecording(to: temp, recordingDelegate: self) }
-                        }
-                    }
+                DispatchQueue.main.async {
+                    self.owner?.ready(layer) { [weak self] in self?.capture(folder: folder, frames: frames) }
                 }
             } catch { fail(error.localizedDescription) }
+        }
+    }
+
+    private func capture(folder: URL?, frames: AVCaptureVideoDataOutput) {
+        Self.queue.async { [self] in
+            guard !cancellation.isCancelled else { return }
+            guard let folder, let movie else {
+                frames.setSampleBufferDelegate(self, queue: Self.queue)
+                return
+            }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let temp = folder.appendingPathComponent(".\(UUID().uuidString).mov")
+                staging = temp
+                if !cancellation.isCancelled { movie.startRecording(to: temp, recordingDelegate: self) }
+            } catch {
+                DispatchQueue.main.async { self.owner?.finish(error: error.localizedDescription) }
+            }
         }
     }
 
@@ -198,7 +238,7 @@ private final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard session != nil, let buffer = sampleBuffer.imageBuffer, let data = PhoneFrame.tiff(buffer) else { return }
         (output as? AVCaptureVideoDataOutput)?.setSampleBufferDelegate(nil, queue: nil)
-        DispatchQueue.main.async { self.owner?.finish(.photo(data)) }
+        DispatchQueue.main.async { self.owner?.photoTaken(data) }
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo url: URL, from connections: [AVCaptureConnection]) {

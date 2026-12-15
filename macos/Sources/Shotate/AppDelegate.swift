@@ -31,8 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let actionTitles = ["captureRedact": "Capture & Redact", "captureArea": "Capture Area", "captureWindow": "Capture Window",
                                "captureScreen": "Capture Full Screen", "recordArea": "Record Area",
                                "recordScreen": "Record Full Screen", "recordApp": "Record App",
-                               "voiceNote": "Quick Voice Note", "phonePhoto": "Copy iPhone Photo",
-                               "phoneVideo": "Record iPhone Video"]
+                               "voiceNote": "Quick Voice Note", "phonePhoto": "Preview iPhone Photo…",
+                               "phoneVideo": "Preview iPhone Video…"]
     var settings = Settings()
     private(set) lazy var updater = Updater { [weak self] in self?.settings ?? Settings() }
     private lazy var pastePicker: PastePicker = {
@@ -329,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Independent of screen recording: both can run at once.
             "voiceNote": { QuickVoiceNote.shared.toggle() },
             "phonePhoto": { [weak self] in self?.phonePhoto() },
-            "phoneVideo": { [weak self] in self?.phoneVideo() },
+            "phoneVideo": { [weak self] in self?.startPhoneVideo() },
         ]
         var taken: [String] = [], clashes: [String] = []
         // Another app's shortcut is reported once, not at every launch: the person may never have
@@ -683,8 +683,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return i
         }
-        let video = item("Record iPhone Video", #selector(startPhoneVideo), shortcut: "phoneVideo")
-        if let phone, phone.video {
+        let video = item("Preview iPhone Video…", #selector(startPhoneVideo), shortcut: "phoneVideo")
+        if let phone, phone.isRecording {
             video.title = "Stop iPhone Video"
             video.action = #selector(stopPhoneVideo(_:))
             video.representedObject = phone
@@ -701,7 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   item("Capture Full Screen", #selector(captureScreen), shortcut: "captureScreen")]
                   + record + [
                   .separator(),
-                  item("Copy iPhone Photo", #selector(phonePhoto), shortcut: "phonePhoto"), video,
+                  item("Preview iPhone Photo…", #selector(phonePhoto), shortcut: "phonePhoto"), video,
                   .separator(),
                   NSMenuItem(title: "Voice Notes…", action: #selector(showVoiceNotes), keyEquivalent: ""),
                   scriptsItem(),
@@ -790,12 +790,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func phonePhoto() { startPhone(video: false) }
     @objc private func startPhoneVideo() { startPhone(video: true) }
     @objc func stopPhoneVideo(_ sender: NSMenuItem) { (sender.representedObject as? PhoneCapture)?.stop() }
-    private func phoneVideo() {
-        if let phone, phone.video { phone.stop() } else { startPhone(video: true) }
-    }
-
     private func startPhone(video: Bool) {
-        guard !quitAfterRecording, phone == nil else { return NSSound.beep() }
+        guard !quitAfterRecording else { return }
+        if let phone { return phone.present() }
         let capture = PhoneCapture(video: video) { [weak self] message in
             self?.phone = nil
             self?.pastePicker.update()

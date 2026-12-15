@@ -332,8 +332,8 @@ final class ShortcutsPane: SettingsPane {
         let global = form(([("captureArea", "Capture area:"), ("captureRedact", "Capture & Redact:"),
                             ("captureWindow", "Capture window:"),
                             ("captureScreen", "Capture full screen:")] + record
-                           + [("voiceNote", "Quick voice note:"), ("phonePhoto", "Copy iPhone photo:"),
-                              ("phoneVideo", "Record iPhone video:")]).map { name, title in
+                           + [("voiceNote", "Quick voice note:"), ("phonePhoto", "iPhone photo preview:"),
+                              ("phoneVideo", "iPhone video preview:")]).map { name, title in
             let r = ShortcutRecorder(value: app?.settings.shortcuts[name] ?? "")
             r.onChange = { [weak self] v in self?.apply { $0.shortcuts[name] = v } }
             recorders[name] = r
@@ -375,7 +375,7 @@ final class ShortcutsPane: SettingsPane {
             note("Click a shortcut, then press the keys. Delete or the ✕ turns it off. These work from any app."
                  + (record.isEmpty ? "" : " Press a screen recording shortcut again to stop and save. Recording an app "
                     + "copies what it logged while recording, ready to paste; the video and the log are saved together.")
-                 + " Repeat the voice note or iPhone video shortcut to stop and copy the file."),
+                 + " Repeat the voice note shortcut to stop and copy. The iPhone shortcuts open a preview."),
             separator(),
             heading("Editor tool keys"),
             tools,
