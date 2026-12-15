@@ -383,7 +383,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let step: CGFloat = other == [.shift] ? 10 : 1
         switch e.keyCode {
         case 36, 76: finish(copyImage: true); return true                       // Return
-        case 53: escape(); return true
+        case 53:
+            // Keep Shift-Escape as a way to back out without closing the editor.
+            if other == [.shift], canvas.tool != .select { select(tool: .select) }
+            else if other == [.shift], canvas.hasSelection { canvas.deselect() }
+            else { escape() }
+            return true
         case 51, 117: canvas.deleteSelection(); return true                     // Delete, Forward Delete
         case 123: canvas.nudgeSelection(dx: -step, dy: 0, pixels: pixels); return true
         case 124: canvas.nudgeSelection(dx: step, dy: 0, pixels: pixels); return true
