@@ -43,8 +43,8 @@ public struct Settings: Equatable {
     public static let defaultShortcuts = ["captureRedact": "", "captureArea": defaultShortcut, "captureWindow": "",
                                           "captureScreen": "cmd+ctrl+shift+s", "recordArea": "cmd+shift+r",
                                           "recordScreen": "cmd+ctrl+shift+r", "recordApp": "cmd+shift+d",
-                                          "voiceNote": "cmd+shift+m", "phonePhoto": "cmd+shift+1",
-                                          "phoneVideo": "cmd+shift+2"]
+                                          "voiceNote": "cmd+shift+m", "phonePhoto": "cmd+ctrl+p",
+                                          "phoneVideo": "cmd+ctrl+v"]
     /// The 0.14.0 shortcut pair where voice notes briefly took ⇧⌘R from recordArea.
     static let legacyV14RecordAreaShortcut = "cmd+option+shift+r"
     static let legacyV14VoiceNoteShortcut = "cmd+shift+r"

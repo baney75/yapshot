@@ -6,15 +6,15 @@ import ShotateCore
 
 final class PhoneCaptureTests: XCTestCase {
     func testNewShortcutsYieldToExistingActionsAndCommands() throws {
-        XCTAssertEqual(Settings().shortcut("phonePhoto")?.displayString, "⇧⌘1")
-        XCTAssertEqual(Settings().shortcut("phoneVideo")?.displayString, "⇧⌘2")
+        XCTAssertEqual(Settings().shortcut("phonePhoto")?.displayString, "⌃⌘P")
+        XCTAssertEqual(Settings().shortcut("phoneVideo")?.displayString, "⌃⌘V")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        try Data(#"{"shortcuts":{"captureWindow":"shift+cmd+1"},"commands":{"command+shift+2":"open ."}}"#.utf8).write(to: url)
+        try Data(#"{"shortcuts":{"captureWindow":"ctrl+cmd+p"},"commands":{"command+control+v":"open ."}}"#.utf8).write(to: url)
         let settings = try Settings.load(from: url)
         XCTAssertNil(settings.shortcut("phonePhoto"))
         XCTAssertNil(settings.shortcut("phoneVideo"))
-        XCTAssertEqual(settings.shortcut("captureWindow"), Shortcut("cmd+shift+1"))
+        XCTAssertEqual(settings.shortcut("captureWindow"), Shortcut("cmd+ctrl+p"))
     }
 
     @MainActor func testCancelledAndFailedCapturesCannotOverwriteClipboard() async {
