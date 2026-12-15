@@ -794,7 +794,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func phonePhoto() { startPhone(video: false) }
     @objc private func startPhoneVideo() { startPhone(video: true) }
     @objc func stopPhoneVideo(_ sender: NSMenuItem) { (sender.representedObject as? PhoneCapture)?.stop() }
-    private func startPhone(video: Bool) {
+    var canInvite: Bool {
+        settings.agentControl && !quitAfterRecording && !capturing && phone == nil && !isRecording
+            && !Recording.isSaving && !VoiceRecorder.shared.isRecording && !QuickVoiceNote.shared.isVisible
+    }
+
+    func startPhone(video: Bool) {
         guard !quitAfterRecording else { return }
         if let phone { return phone.present() }
         let capture = PhoneCapture(video: video) { [weak self] message in

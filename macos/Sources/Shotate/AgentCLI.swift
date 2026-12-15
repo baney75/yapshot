@@ -18,13 +18,15 @@ enum AgentCLI {
       yapshot stop [--any]                Stops an agent's recording and waits until it's saved.
                                           --any also stops one the user started.
       yapshot open file.png               Opens an image in Yapshot's editor.
+      yapshot request photo|video|audio [--message TEXT]    Ask the user to capture media.
       yapshot annotate in.png out.png --marks marks.json   (or --marks - to read stdin)
+      yapshot annotate in.png out.png --json '[{"tool":"text","at":[30,40],"text":"Here"}]'
       yapshot export in.mp4 [--gif|--mp4] [--out file] [--from S] [--to S] [--width PX] [--fps N]
       yapshot mcp                         MCP server on stdin/stdout for AI agents (local only)
       yapshot mcp install|uninstall [--client claude|codex|cursor|claude-desktop|all]
                                           Registers it with those agents (backs up each file first)
 
-    Everything but status and mcp needs "Let Agents Control Yapshot" on (menu bar icon), or
+    App commands except status and mcp need "Let Agents Control Yapshot" on (menu bar icon), or
     "agentControl": true in ~/.config/yapshot/config.json. Docs: https://github.com/baney75/yapshot/blob/main/docs/agents.md
     """
 
@@ -51,6 +53,13 @@ enum AgentCLI {
             case let .success(any): finish(send(["command": "stop", "any": any], wait: 300))
             case let .failure(e): fail(e.message)
             }
+        case "request":
+            let message = options["message"] ?? ""
+            guard positional.count == 1, options.keys.allSatisfy({ $0 == "message" }),
+                  MediaRequest(positional[0], message: message) != nil else {
+                fail("Usage: yapshot request photo|video|audio [--message 'one line, up to 500 UTF-8 bytes']")
+            }
+            finish(send(["command": command, "kind": positional[0], "message": message], wait: 15))
         case "open":
             guard let path = positional.first else { fail("open needs a file.") }
             finish(send(["command": "open", "path": absolute(path)], wait: 15))
@@ -141,15 +150,20 @@ enum AgentCLI {
     // MARK: Local commands
 
     static func annotate(_ positional: [String], _ options: [String: String]) -> Never {
-        guard positional.count == 2, let marksPath = options["marks"] else {
-            fail("Usage: yapshot annotate in.png out.png --marks marks.json")
+        guard positional.count == 2, options.count == 1, let source = options["marks"] ?? options["json"] else {
+            fail("Usage: yapshot annotate in.png out.png --marks marks.json | --marks - | --json '[...]'")
         }
         let input = URL(fileURLWithPath: absolute(positional[0]))
         guard let doc = Renderer.loadDocument(at: input) else { fail("\(input.path) isn't an image Yapshot can read.") }
-        let data = marksPath == "-" ? FileHandle.standardInput.readDataToEndOfFile()
-            : (try? Data(contentsOf: URL(fileURLWithPath: absolute(marksPath)))) ?? Data()
+        let data: Data
+        if options["json"] != nil { data = Data(source.utf8) }
+        else if source == "-" { data = FileHandle.standardInput.readDataToEndOfFile() }
+        else {
+            do { data = try Data(contentsOf: URL(fileURLWithPath: absolute(source))) }
+            catch { fail(error.localizedDescription) }
+        }
         do {
-            for m in try MarkSpec.marks(from: data, imageHeight: doc.image.height) { doc.add(m) }
+            for m in try MarkSpec.marks(from: data, imageHeight: doc.image.height, imageWidth: doc.image.width, dpi: doc.dpi) { doc.add(m) }
         } catch { fail(error.localizedDescription) }
         let out = URL(fileURLWithPath: absolute(positional[1]))
         guard let image = Renderer.flatten(doc), let png = Renderer.pngData(image, dpi: doc.dpi),

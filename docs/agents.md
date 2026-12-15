@@ -52,6 +52,36 @@ Image pixels, origin at the top left:
 Tools: arrow, box, ellipse, highlight, redact, text, step, pen (`points`). Colors: red, amber,
 blue, green, purple, white. Sizes: thin, medium, thick.
 
+## Ask for a photo, silent video or voice note on Mac
+
+With agent control enabled, ask the user to open a preview or Voice Notes.
+
+```sh
+yapshot request photo --message "Show the part number"
+yapshot request video --message "Show the whole motion"
+yapshot request audio --message "Read the first sentence"
+```
+
+A successful reply means the invitation was shown. Dismissal opens no device. The user
+clicks **Take Photo** or **Record**, then **Stop** for recordings. For a voice note,
+choose **Copy Audio** after recording. Local MCP clients can also list saved Voice Notes
+independently of the clipboard setting. If the user enabled history sharing, compare
+`yapshot history list` before and after and confirm the intended item with the user.
+An unrelated copy can arrive first. Get the chosen ID with `yapshot history get ID`.
+
+## Annotate without a window
+
+Use image pixels from the top left. Inline JSON accepts the same marks as a file or stdin.
+This command needs no running app or device permission.
+
+```sh
+yapshot annotate input.png output.png --json '[
+  {"tool":"highlight","points":[[20,80],[60,105],[150,80]]},
+  {"tool":"arrow","from":[260,140],"to":[150,80],"text":"Here"},
+  {"tool":"text","at":[30,160],"text":"Detail","plain":true}
+]'
+```
+
 ## What a recording saves
 
 - `screen` and `area`: `<name>.mp4` and `<name>.clicks.json`.
