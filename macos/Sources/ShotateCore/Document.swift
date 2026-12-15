@@ -108,7 +108,9 @@ public struct Mark: Identifiable, Equatable, Sendable {
     /// left of the direction it points. 0 is straight. Kept relative so a curve keeps its shape when
     /// an attached end moves.
     public var bend: CGFloat
-    /// A pen stroke's points, in the order drawn. `start` and `end` are its first and last.
+    public var plainText = false
+    public var brush: Highlight.Brush?
+    /// A pen or highlighter stroke's points, in the order drawn. `start` and `end` are its first and last.
     public var points: [CGPoint]
     /// A pen's pressure at each point (0-1) when drawn with a tablet; empty draws an even line.
     public var pressures: [CGFloat]
@@ -135,13 +137,19 @@ public struct Mark: Identifiable, Equatable, Sendable {
         var m = self
         m.color = o.color
         m.size = o.size
-        if tool == .text { m.fontSize = o.tool == .text ? o.fontSize : nil }
+        if tool == .text {
+            m.fontSize = o.tool == .text ? o.fontSize : nil
+            if o.tool == .text { m.plainText = o.plainText }
+        }
         return m
     }
 
     public var rect: CGRect {
-        if tool == .pen, let first = points.first {
-            return points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+        if tool == .pen || brush != nil, let first = points.first {
+            let box = points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+            guard let brush else { return box }
+            let radius = brush.width(size) / 2
+            return box.insetBy(dx: -radius, dy: -radius).intersection(brush.clip)
         }
         return CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
                width: abs(end.x - start.x), height: abs(end.y - start.y))
@@ -152,6 +160,7 @@ public struct Mark: Identifiable, Equatable, Sendable {
     public var handles: [CGPoint] {
         switch tool {
         case .arrow: [start, end, midpoint]
+        case .highlight where brush != nil: []
         case .box, .ellipse, .highlight, .redact:
             [start, end, CGPoint(x: start.x, y: end.y), CGPoint(x: end.x, y: start.y)]
         default: []
@@ -177,11 +186,25 @@ public struct Mark: Identifiable, Equatable, Sendable {
         return m
     }
 
+    public func reversedArrow() -> Mark {
+        guard tool == .arrow else { return self }
+        var m = self
+        m.start = end
+        m.end = start
+        m.startBinding = endBinding
+        m.endBinding = startBinding
+        m.bend = -bend
+        return m
+    }
+
     /// A copy with a new identity, nudged so it doesn't hide the original.
     public func duplicate(offset d: CGFloat) -> Mark {
         var m = offset(by: CGVector(dx: d, dy: -d))
+        let brush = m.brush
         m = Mark(tool: m.tool, color: m.color, size: m.size, start: m.start, end: m.end, text: m.text, number: m.number,
                  fontSize: m.fontSize, textWidth: m.textWidth, bend: m.bend, points: m.points, pressures: m.pressures)
+        m.brush = brush
+        m.plainText = plainText
         return m
     }
 
@@ -192,6 +215,7 @@ public struct Mark: Identifiable, Equatable, Sendable {
         m.endBinding = nil
         m.start = CGPoint(x: start.x + d.dx, y: start.y + d.dy)
         m.end = CGPoint(x: end.x + d.dx, y: end.y + d.dy)
+        if let brush { m.brush?.clip = brush.clip.offsetBy(dx: d.dx, dy: d.dy) }
         m.points = points.map { CGPoint(x: $0.x + d.dx, y: $0.y + d.dy) }
         return m
     }
@@ -637,6 +661,7 @@ public final class Document {
     /// The box an arrow end can attach to, or nil for marks that take no arrows.
     public func bindableRect(_ m: Mark) -> CGRect? {
         switch m.tool {
+        case .highlight where m.brush != nil: nil
         case .box, .ellipse, .highlight, .redact: m.rect
         case .text, .step: Renderer.textOrStepRect(m, imageWidth: image.width)
         case .arrow, .pen, .crop, .select: nil
@@ -729,13 +754,14 @@ public enum Geometry {
                Renderer.textOrStepRect(label, imageWidth: imageWidth).contains(p) { return 0 }
             let pts = m.curvePoints
             return zip(pts, pts.dropFirst()).map { segmentDistance(p, $0, $1) }.min() ?? .infinity
-        case .pen:
+        case .highlight where m.brush != nil, .pen:
             let pts = m.points
-            let half = m.size.width(forImageWidth: imageWidth) / 2
+            let half = (m.brush?.width(m.size) ?? m.size.width(forImageWidth: imageWidth)) / 2
             guard let first = pts.first else { return .infinity }
             let d = pts.count == 1 ? hypot(p.x - first.x, p.y - first.y)
                 : zip(pts, pts.dropFirst()).map { segmentDistance(p, $0, $1) }.min()!
-            return max(0, d - half)
+            let distance = max(0, d - half)
+            return m.brush.map { max(distance, rectDistance(p, $0.clip)) } ?? distance
         case .highlight, .redact:
             return m.rect.contains(p) ? 0 : rectDistance(p, m.rect)
         case .ellipse:

@@ -1,8 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// A drag produces an ordinary filled rectangle. Keep the pointer's starting point
-/// separate from its corners so a shaky hand never shifts the center of the line.
+/// A freehand marker, or a straight band or filled area with a modifier held.
 public struct Highlight {
     private let seed: Mark
     private let pixelsPerPoint: CGFloat
@@ -16,6 +15,24 @@ public struct Highlight {
         self.bounds = bounds
         // Ink follows the image's resolution. The movement threshold follows the editor zoom.
         density = min(2, max(1, dpi / 72))
+    }
+
+    public struct Brush: Equatable, Sendable {
+        var clip: CGRect
+        let density: CGFloat
+        func width(_ size: StrokeSize) -> CGFloat { density * Highlight.thickness(size) }
+    }
+
+    public func trace(to point: CGPoint, draft: inout Mark?) {
+        if draft == nil {
+            guard hypot(point.x - seed.start.x, point.y - seed.start.y) > 3 * pixelsPerPoint else { return }
+            draft = seed
+            draft?.brush = Brush(clip: bounds, density: density)
+            draft?.points = [seed.start]
+        }
+        guard draft?.end != point else { return }
+        draft?.points.append(point)
+        draft?.end = point
     }
 
     private static func thickness(_ size: StrokeSize) -> CGFloat {
