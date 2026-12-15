@@ -12,8 +12,8 @@ func drawIcon(_ ctx: CGContext, size s: CGFloat) {
     ctx.addPath(tile)
     ctx.clip()
     let coral = CGColor(srgbRed: 1, green: 0.40, blue: 0.38, alpha: 1)
-    let red = CGColor(srgbRed: 0.90, green: 0.15, blue: 0.24, alpha: 1)
-    let ink = CGColor(srgbRed: 0.068, green: 0.076, blue: 0.145, alpha: 1)
+    let red = CGColor(srgbRed: 0.91, green: 0.26, blue: 0.29, alpha: 1)
+    let ink = CGColor(srgbRed: 0.075, green: 0.082, blue: 0.137, alpha: 1)
     ctx.drawLinearGradient(CGGradient(colorsSpace: nil, colors: [coral, red] as CFArray, locations: [0, 1])!,
                            start: CGPoint(x: 25, y: 0), end: CGPoint(x: 70, y: 100), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     ctx.setLineCap(.round)
