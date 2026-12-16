@@ -47,8 +47,10 @@ public enum MarkSpec {
                 guard a != b else { throw Failure(message: "A line needs two different endpoints.") }
                 var mark = Mark(tool: .line, color: color, size: size, start: a, end: b)
                 if let raw = o["bend"] {
+                    // Older callers may know only the height. The CLI supplies both dimensions.
+                    let limit = max(imageHeight, imageWidth ?? Int(UInt16.max))
                     guard let value = raw as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
-                          abs(value.doubleValue) <= Double(max(imageHeight, imageWidth ?? 0)) else {
+                          abs(value.doubleValue) <= Double(limit) else {
                         throw Failure(message: "Line bend must be a number within the longest image dimension.")
                     }
                     mark.bend = CGFloat(value.doubleValue)

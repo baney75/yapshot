@@ -260,7 +260,12 @@ extension Mark {
 
     /// The curve as a polyline, fine enough for hit testing and bounds.
     public var curvePoints: [CGPoint] {
-        bend == 0 ? [start, end] : (0...32).map { point(at: CGFloat($0) / 32) }
+        guard bend != 0 else { return [start, end] }
+        // Quadratic interpolation error is |bend| / steps². Keep the midpoint and sample
+        // large bends more finely so the visible stroke stays clickable at full resolution.
+        var steps = 32
+        while steps < 2048 && abs(bend) > CGFloat(steps * steps) / 4 { steps *= 2 }
+        return (0...steps).map { point(at: CGFloat($0) / CGFloat(steps)) }
     }
 
     /// The box around the stroke, curve included.

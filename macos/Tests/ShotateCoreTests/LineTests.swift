@@ -49,6 +49,11 @@ extension ShotateCoreTests {
         let expanded = try XCTUnwrap(Renderer.flatten(doc))
         XCTAssertGreaterThan(expanded.height, 370)
         if expanded.height > 370 { XCTAssertLessThan(pixel(expanded, 200, 370).0, 160) }
+        let wide = Data(#"[{"tool":"line","from":[0,0],"to":[390,0],"bend":350}]"#.utf8)
+        XCTAssertEqual(try MarkSpec.marks(from: wide, imageHeight: 300).first?.bend, 350)
+        let large = Mark(tool: .line, color: m.color, size: .thin, start: .zero,
+                         end: CGPoint(x: 8192, y: 0), bend: 8192)
+        XCTAssertEqual(Geometry.distance(from: large.point(at: 31.0 / 64), to: large, imageWidth: 8192), 0)
         for value in ["1e80", "401", "true", "[10]"] {
             let invalid = Data(#"[{"tool":"line","from":[0,0],"to":[90,90],"bend":\#(value)}]"#.utf8)
             XCTAssertThrowsError(try MarkSpec.marks(from: invalid, imageHeight: 300, imageWidth: 400))
@@ -109,7 +114,8 @@ extension ShotateCoreTests {
             let end = CGPoint(x: b.x + length, y: b.y)
             drag(b, end)
             XCTAssertEqual(doc.marks.last?.handles.prefix(2), [b, end])
-            guard doc.marks.count == 2 else { continue }
+            XCTAssertEqual(doc.marks.count, 2)
+            guard doc.marks.count == 2 else { return }
             let center = CGPoint(x: b.x + length / 2, y: b.y)
             drag(center, CGPoint(x: center.x, y: center.y + 18))
             XCTAssertEqual(doc.marks.last?.bend, 18)
@@ -169,6 +175,7 @@ extension ShotateCoreTests {
         let middle = CGPoint(x: 170, y: 90)
         XCTAssertEqual(straight.handles, [a, b, middle])
         drag(middle, middle)
+        drag(CGPoint(x: 170, y: 95), CGPoint(x: 170, y: 96))
         XCTAssertEqual(canvas.selectedMark, straight)
         XCTAssertEqual(doc.marks, prior + [straight])
         let above = CGPoint(x: 170, y: 180)
