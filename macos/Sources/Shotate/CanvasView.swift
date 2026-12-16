@@ -164,10 +164,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
         }
         let q = nearest ?? snapped(p, e, excluding: id.map { [$0] } ?? [])
-        // A short segment must not collapse onto its own start, even on an image guide.
-        if let fixed, hypot(q.x - fixed.x, q.y - fixed.y) <= 3 * pixelsPerPoint {
-            guides = []
-            return p
+        // A nearby endpoint or guide must not reverse a short stroke or snap it out of existence.
+        if let fixed {
+            let length = hypot(p.x - fixed.x, p.y - fixed.y)
+            if hypot(q.x - p.x, q.y - p.y) > length / 4 || hypot(q.x - fixed.x, q.y - fixed.y) <= 3 * pixelsPerPoint {
+                guides = []
+                return p
+            }
         }
         return q
     }

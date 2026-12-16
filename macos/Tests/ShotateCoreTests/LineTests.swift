@@ -40,6 +40,24 @@ extension ShotateCoreTests {
         let line = try XCTUnwrap(editor.settings.tool(forKey: "l"))
         XCTAssertNotNil(NSImage(systemSymbolName: line.symbol, accessibilityDescription: nil))
         let canvas = editor.canvas
+        let window = try XCTUnwrap(editor.window)
+        window.setContentSize(NSSize(width: window.minSize.width, height: 420))
+        let root = try XCTUnwrap(window.contentView)
+        root.layoutSubtreeIfNeeded()
+        func toolbar(in view: NSView) -> ToolControl? {
+            if let bar = view as? ToolControl { return bar }
+            for child in view.subviews { if let bar = toolbar(in: child) { return bar } }
+            return nil
+        }
+        let bar = try XCTUnwrap(toolbar(in: root))
+        let index = try XCTUnwrap(Tool.allCases.firstIndex(of: line))
+        XCTAssertEqual(bar.segmentCount, Tool.allCases.count)
+        XCTAssertNotNil(bar.image(forSegment: index))
+        XCTAssertTrue(root.bounds.contains(bar.convert(bar.bounds, to: root)))
+        bar.selectedSegment = index
+        XCTAssertTrue(bar.sendAction(bar.action, to: bar.target))
+        XCTAssertEqual(canvas.tool, line)
+        editor.select(tool: .select)
         canvas.removeFromSuperview()
         canvas.frame = CGRect(x: 0, y: 0, width: 912, height: 712)
         func event(_ type: NSEvent.EventType, _ p: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
@@ -69,7 +87,12 @@ extension ShotateCoreTests {
             drag(b, end)
             XCTAssertEqual(doc.marks.last?.handles, [b, end])
             guard doc.marks.count == 2 else { continue }
+            let corner = CGPoint(x: end.x, y: end.y + 4)
+            drag(end, corner)
+            XCTAssertEqual(doc.marks.last?.handles, [end, corner])
+            canvas.undo()
             editor.select(tool: .select)
+            drag(end, end)
             let target = CGPoint(x: 350, y: 150)
             drag(end, target)
             XCTAssertEqual(doc.marks.last?.handles, [b, target])
