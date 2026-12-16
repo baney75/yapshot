@@ -321,16 +321,19 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let p = imagePoint(e)
         let tolerance = 8 * pixelsPerPoint
         if e.clickCount == 2, tool != .step, tool != .crop, tool != .pen, tool != .line, tool != .highlight, labelArrow(at: p) { return }
-        // Start the next segment at the previous endpoint. Select edits existing handles.
-        if tool == .line {
+        // Line chains from either endpoint. Its center dot bends it immediately.
+        let handle = handleIndex(at: p)
+        let bendingLine = handle == 2 && selectedMark?.tool == .line
+        if tool == .line, !bendingLine {
             selectedID = nil
             dragOrigin = p
             let start = linePoint(p, e)
             draft = Mark(tool: .line, color: color, size: size, start: start, end: start)
             return
         }
-        if tool != .highlight, let i = handleIndex(at: p), let m = selectedMark {
+        if tool != .highlight, let i = handle, let m = selectedMark {
             dragHandle = i
+            if m.tool == .line, i == 2 { dragOrigin = p }
             live = m
             return
         }
@@ -397,8 +400,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
         var p = imagePoint(e)
         if let i = dragHandle, let m = live {
             let base = selectedMark ?? m
-            if base.tool == .arrow, i == 2 {
-                // The middle handle bends the arrow. Close to straight snaps straight, so a curve can be undone.
+            if base.tool.hasEndpoints, i == 2 {
+                // Drag the middle handle back near the chord to straighten the stroke.
+                if base.tool == .line, let origin = dragOrigin,
+                   hypot(p.x - origin.x, p.y - origin.y) < 3 * pixelsPerPoint {
+                    live = base
+                    return
+                }
                 var bent = moving(base, handle: i, to: p)
                 if abs(bent.bend) < 6 * pixelsPerPoint { bent.bend = 0 }
                 guides = []
