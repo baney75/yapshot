@@ -43,13 +43,14 @@ Image pixels, origin at the top left:
 
 ```json
 [{"tool": "box", "rect": [40, 60, 300, 120], "color": "red"},
+ {"tool": "line", "from": [40, 194], "to": [260, 194]},
  {"tool": "arrow", "from": [520, 420], "to": [350, 150], "text": "Click Deploy"},
  {"tool": "step", "at": [360, 90]},
  {"tool": "text", "at": [40, 240], "text": "Then wait for the build", "width": 280},
  {"tool": "redact", "rect": [600, 20, 180, 30]}]
 ```
 
-Tools: arrow, box, ellipse, highlight, redact, text, step, pen (`points`). Colors: red, amber,
+Tools: line (Mac), arrow, box, ellipse, highlight, redact, text, step, pen (`points`). Colors: red, amber,
 blue, green, purple, white. Sizes: thin, medium, thick.
 
 ## Ask for a photo, silent video or voice note on Mac

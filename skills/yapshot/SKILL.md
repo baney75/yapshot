@@ -63,13 +63,14 @@ yapshot annotate shots/home.png shots/home-annotated.png --marks marks.json
 ```
 ```json
 [{"tool": "box", "rect": [40, 60, 300, 120], "color": "red"},
+ {"tool": "line", "from": [40, 194], "to": [260, 194]},
  {"tool": "arrow", "from": [520, 420], "to": [350, 150], "text": "Click Deploy"},
  {"tool": "step", "at": [360, 90]},
  {"tool": "text", "at": [40, 240], "text": "Then wait for the build", "width": 280},
  {"tool": "highlight", "rect": [40, 300, 400, 36]},
  {"tool": "redact", "rect": [600, 20, 180, 30]}]
 ```
-Tools: arrow (`text` labels it, `bend` curves it), box, ellipse, highlight, redact, text, step
+Tools: line (Mac), arrow (`text` labels it, `bend` curves it), box, ellipse, highlight, redact, text, step
 (numbers itself 1, 2, 3 in order), pen (`points`). Colors: red, amber, blue, green, purple,
 white. Sizes: thin, medium, thick. Redact anything personal: emails, tokens, names, paths with a
 username. Open the output image and check every mark landed where you meant.

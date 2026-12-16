@@ -6,7 +6,7 @@ import ShotateCore
 ///
 /// Interaction follows the conventions of canvas editors such as tldraw and Figma: a new mark is
 /// selected as soon as it is drawn, so Delete removes it and color and size apply to it; a selected
-/// mark shows handles to resize it; Esc deselects before it closes; right-click offers the actions.
+/// mark shows handles to resize it; Esc copies and closes; right-click offers the actions.
 /// Text is placed by clicking (or dragging to set the width it wraps at), moved by dragging it with
 /// the Text or Select tool, scaled from its corner handle and rewrapped from its side handle.
 /// Dragged marks snap to the image and to each other (hold ⌘ to place freely), and an arrow end
@@ -18,7 +18,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
     let doc: Document
     var tool: Tool = .select {
         // A mark mid-drag belongs to the tool that started it; switching drops it.
-        didSet { commitText(); resetPress(); endPenHold(); draft = nil; selectedID = nil; window?.invalidateCursorRects(for: self) }
+        didSet {
+            commitText(); resetPress(); endPenHold(); draft = nil
+            // Switch straight from drawing a line to adjusting its handles.
+            if oldValue != .line || tool != .select { selectedID = nil }
+            window?.invalidateCursorRects(for: self)
+        }
     }
     var color: RGBA = RGBA.palette[0]
     var size: StrokeSize = .medium
@@ -146,6 +151,30 @@ final class CanvasView: NSView, NSTextViewDelegate {
         return q
     }
 
+    /// Join adjacent segments exactly, without binding their later edits together.
+    private func linePoint(_ p: CGPoint, _ e: NSEvent, from fixed: CGPoint? = nil, excluding id: UUID? = nil) -> CGPoint {
+        guides = []
+        guard !e.modifierFlags.contains(.command) else { return p }
+        var nearest: CGPoint?
+        var reach = 7 * pixelsPerPoint
+        for mark in doc.marks where mark.tool == .line && mark.id != id {
+            for end in [mark.start, mark.end] where end != fixed {
+                let distance = hypot(p.x - end.x, p.y - end.y)
+                if distance <= reach { nearest = end; reach = distance }
+            }
+        }
+        let q = nearest ?? snapped(p, e, excluding: id.map { [$0] } ?? [])
+        // A nearby endpoint or guide must not reverse a short stroke or snap it out of existence.
+        if let fixed {
+            let length = hypot(p.x - fixed.x, p.y - fixed.y)
+            if hypot(q.x - p.x, q.y - p.y) > length / 4 || hypot(q.x - fixed.x, q.y - fixed.y) <= 3 * pixelsPerPoint {
+                guides = []
+                return p
+            }
+        }
+        return q
+    }
+
     /// Where an arrow end at `p` attaches: the mark under it, outlined while dragging.
     private func bind(_ p: CGPoint, arrow: UUID) -> Binding? {
         let b = doc.binding(at: p, tolerance: 2 * pixelsPerPoint, excluding: arrow)
@@ -156,7 +185,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func handleIndex(at p: CGPoint) -> Int? {
         guard let m = live ?? selectedMark else { return nil }
         let reach = 7 * pixelsPerPoint
-        return handles(of: m).firstIndex { hypot($0.x - p.x, $0.y - p.y) <= reach }
+        let h = handles(of: m)
+        func distance(_ i: Int) -> CGFloat { hypot(h[i].x - p.x, h[i].y - p.y) }
+        guard let i = h.indices.min(by: { distance($0) < distance($1) }), distance(i) <= reach else { return nil }
+        return i
     }
 
     // MARK: Drawing
@@ -243,7 +275,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if let id = selectedID, id != editingID, let m = marks.first(where: { $0.id == id }) {
             ctx.setStrokeColor(accent)
             ctx.setLineWidth(1.5 * pixelsPerPoint)
-            if m.tool != .arrow { ctx.stroke(outline(m)) }
+            if !m.tool.hasEndpoints { ctx.stroke(outline(m)) }
             let side = 8 * pixelsPerPoint
             for h in handles(of: m) {
                 let box = CGRect(x: h.x - side / 2, y: h.y - side / 2, width: side, height: side)
@@ -288,8 +320,15 @@ final class CanvasView: NSView, NSTextViewDelegate {
                                        dy: -0.5 * CGFloat(max(doc.image.width, doc.image.height)))
         let p = imagePoint(e)
         let tolerance = 8 * pixelsPerPoint
-        if e.clickCount == 2, tool != .step, tool != .crop, tool != .pen, tool != .highlight, labelArrow(at: p) { return }
-        // H always starts a new stroke. Switch to Select to adjust a highlight by its corners.
+        if e.clickCount == 2, tool != .step, tool != .crop, tool != .pen, tool != .line, tool != .highlight, labelArrow(at: p) { return }
+        // Start the next segment at the previous endpoint. Select edits existing handles.
+        if tool == .line {
+            selectedID = nil
+            dragOrigin = p
+            let start = linePoint(p, e)
+            draft = Mark(tool: .line, color: color, size: size, start: start, end: start)
+            return
+        }
         if tool != .highlight, let i = handleIndex(at: p), let m = selectedMark {
             dragHandle = i
             live = m
@@ -367,10 +406,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 return
             }
             if e.modifierFlags.contains(.shift) {
-                // Same as drawing: 45° steps for an arrow, a square for a shape, from the fixed end.
+                // Same as drawing: 45° steps for lines and arrows, a square for a shape, from the fixed end.
                 if base.tool != .text {
-                    let fixed = base.tool == .arrow ? (i == 0 ? base.end : base.start) : base.moving(handle: i, to: p).start
-                    p = base.tool == .arrow ? Geometry.snap45(from: fixed, to: p) : Geometry.square(from: fixed, to: p)
+                    let fixed = base.tool.hasEndpoints ? (i == 0 ? base.end : base.start) : base.moving(handle: i, to: p).start
+                    p = base.tool.hasEndpoints ? Geometry.snap45(from: fixed, to: p) : Geometry.square(from: fixed, to: p)
                 }
             }
             let shift = e.modifierFlags.contains(.shift)
@@ -383,6 +422,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 else { guides = [] }
                 if i == 0 { m.startBinding = b } else { m.endBinding = b }
                 live = m
+            } else if base.tool == .line {
+                let fixed = i == 0 ? base.end : base.start
+                let end = shift ? p : linePoint(p, e, from: fixed, excluding: base.id)
+                if end != fixed { live = moving(base, handle: i, to: end) }
             } else if base.tool == .text {
                 live = moving(base, handle: i, to: p)
             } else {
@@ -423,8 +466,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if d.endBinding != nil { guides = [] }
         }
         if e.modifierFlags.contains(.shift) {
-            p = d.tool == .arrow ? Geometry.snap45(from: d.start, to: p) : Geometry.square(from: d.start, to: p)
+            p = d.tool.hasEndpoints ? Geometry.snap45(from: d.start, to: p) : Geometry.square(from: d.start, to: p)
             guides = []
+        } else if d.tool == .line {
+            p = linePoint(p, e, from: d.start)
         } else if d.endBinding == nil {
             p = snapped(p, e, excluding: [])
         }
@@ -506,6 +551,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         guard let d = draft else { return }
         draft = nil
+        if d.tool == .line, let origin = dragOrigin {
+            let p = imagePoint(e)
+            guard hypot(p.x - origin.x, p.y - origin.y) > 3 * pixelsPerPoint else { return }
+        }
         if tool == .pen {
             // A stroke stays unselected, so writing doesn't flash an outline after every line.
             endPenHold()
@@ -883,8 +932,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     /// A tool change or undo cancels the unfinished gesture, including its eventual release.
     private func resetPress() {
-        if highlight != nil {
+        if highlight != nil || draft?.tool == .line {
             highlight = nil
+            guides = []
             draft = nil
             frozenLayout = nil
             dragLimit = nil
