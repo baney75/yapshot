@@ -115,7 +115,7 @@ public struct Settings: Equatable {
 
     /// Tools added after people already had config files. A file that doesn't mention one predates
     /// it, so a key the person chose wins over its default, and the new tool takes a free letter.
-    static let lateTools: Set<Tool> = [.pen]
+    static let lateTools: Set<Tool> = [.pen, .line]
 
     /// Every tool's key, guaranteed unique so every tool stays reachable. A custom key is dropped
     /// (the tool keeps its default) when it isn't a letter, when an earlier tool already claimed it,

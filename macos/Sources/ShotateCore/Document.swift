@@ -5,6 +5,7 @@ import Foundation
 public enum Tool: String, CaseIterable, Sendable {
     case select = "v"
     case arrow = "a"
+    case line = "l"
     case pen = "p"
     case box = "r"
     case ellipse = "o"
@@ -18,6 +19,7 @@ public enum Tool: String, CaseIterable, Sendable {
         switch self {
         case .select: "Select"
         case .arrow: "Arrow"
+        case .line: "Line"
         case .pen: "Pen"
         case .box: "Box"
         case .ellipse: "Ellipse"
@@ -33,6 +35,7 @@ public enum Tool: String, CaseIterable, Sendable {
         switch self {
         case .select: "cursorarrow"
         case .arrow: "arrow.up.right"
+        case .line: "line.diagonal"
         case .pen: "scribble.variable"
         case .box: "rectangle"
         case .ellipse: "circle"
@@ -45,7 +48,9 @@ public enum Tool: String, CaseIterable, Sendable {
     }
 
     /// Tools that make a mark by dragging out a shape.
-    public var isShape: Bool { [.arrow, .box, .ellipse, .highlight, .redact].contains(self) }
+    public var isShape: Bool { [.arrow, .line, .box, .ellipse, .highlight, .redact].contains(self) }
+
+    public var hasEndpoints: Bool { self == .line || self == .arrow }
 }
 
 /// An RGBA color stored as plain numbers so documents stay Sendable and testable.
@@ -160,6 +165,7 @@ public struct Mark: Identifiable, Equatable, Sendable {
     public var handles: [CGPoint] {
         switch tool {
         case .arrow: [start, end, midpoint]
+        case .line: [start, end]
         case .highlight where brush != nil: []
         case .box, .ellipse, .highlight, .redact:
             [start, end, CGPoint(x: start.x, y: end.y), CGPoint(x: end.x, y: start.y)]
@@ -172,7 +178,7 @@ public struct Mark: Identifiable, Equatable, Sendable {
         var m = self
         let h = handles
         guard h.indices.contains(i) else { return m }
-        if tool == .arrow {
+        if tool.hasEndpoints {
             switch i {
             case 0: m.start = p
             case 1: m.end = p
@@ -664,7 +670,7 @@ public final class Document {
         case .highlight where m.brush != nil: nil
         case .box, .ellipse, .highlight, .redact: m.rect
         case .text, .step: Renderer.textOrStepRect(m, imageWidth: image.width)
-        case .arrow, .pen, .crop, .select: nil
+        case .arrow, .line, .pen, .crop, .select: nil
         }
     }
 
@@ -749,6 +755,8 @@ public enum Geometry {
     /// Distance from a point to a mark's visible shape (0 when inside filled shapes).
     public static func distance(from p: CGPoint, to m: Mark, imageWidth: Int) -> CGFloat {
         switch m.tool {
+        case .line:
+            return max(0, segmentDistance(p, m.start, m.end) - m.size.width(forImageWidth: imageWidth) / 2)
         case .arrow:
             if let label = Renderer.arrowLabel(of: m, imageWidth: imageWidth),
                Renderer.textOrStepRect(label, imageWidth: imageWidth).contains(p) { return 0 }

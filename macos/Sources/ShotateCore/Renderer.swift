@@ -269,6 +269,11 @@ public enum Renderer {
             // Rounded corners and antialiased edges would leave some source pixels visible.
             ctx.setFillColor(CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1))
             ctx.fill(m.rect.integral)
+        case .line:
+            ctx.setStrokeColor(m.color.cgColor)
+            ctx.setLineWidth(w)
+            ctx.setLineCap(.round)
+            ctx.strokeLineSegments(between: [m.start, m.end])
         case .arrow:
             drawArrow(m, width: w, in: ctx)
             if let label = arrowLabel(of: m, imageWidth: imageWidth) {

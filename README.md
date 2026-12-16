@@ -59,7 +59,7 @@ global shortcuts to themselves: add one in your keyboard settings that runs `yap
 
 Stable releases are macOS only for now, because the Mac app is the one each release is tested on.
 Windows and Linux get **preview builds**: the nightly, made every day from the newest code. They
-have the same tools and update themselves the same way, but may have rough edges.
+update themselves the same way, but may have rough edges.
 
 ## How it works
 
@@ -101,7 +101,7 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 | **Safe with your files** | An image you open is never overwritten. Edits go to `name (edited).png` beside it |
 | **Retina-correct** | Captures keep their real size when pasted, instead of doubling |
 | **Out of the way** | A menu bar or tray icon, no Dock or taskbar clutter, no windows until you need one |
-| **Same everywhere** | One config file format, the same tools and keys on macOS, Windows and Linux |
+| **Shared settings** | One config file format and common shortcuts on macOS, Windows and Linux |
 | **Private** | No analytics, no account. Your screenshots, recordings and voice notes never leave your computer. The only network request is a daily update check, which you can turn off |
 | **Easy updates** | Yapshot checks once a day and updates itself with one click from its menu. On a Mac, pick Stable or Nightly in Settings |
 
@@ -119,8 +119,13 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 | N | Numbered step | | 1–6, [ ] | Color, smaller / larger |
 | C | Crop | | ⇧⌘C | Copy the file path instead of the image |
 | P | Pen (hold still to make a shape) | | ⌥⌘C / ⌥⌘V | Copy a mark's style / paste it onto the selection |
-| | | | ⌘S | Save a copy elsewhere |
+| L | Line (Mac) | | ⌘S | Save a copy elsewhere |
 | | | | ⌘⌫ | Move the capture to the Trash |
+
+On a Mac, press **L** and drag to draw a straight line. Hold **Shift** for horizontal, vertical
+or 45° lines. Start near either end to join the next segment. Hold **⌘** to place it freely.
+Press **V** and drag either end of the line you just drew. Click an older line to edit it.
+With Pen, **Shift**-drag draws a straight line and leaves Pen ready for the next stroke.
 
 On a Mac, press **H** to draw a freehand highlight. Hold **Shift** before drawing a horizontal
 line or **Option** for an area. Use **[** and **]** to change thickness.

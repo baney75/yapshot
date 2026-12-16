@@ -10,7 +10,7 @@ import Foundation
 ///      {"tool": "text", "at": [40, 220], "text": "Then wait for the build", "width": 260},
 ///      {"tool": "redact", "rect": [600, 20, 180, 30]}]
 ///
-/// Tools: arrow, box, ellipse, highlight, redact, text, step, pen ("points"). Colors: red, amber,
+/// Tools: arrow, line, box, ellipse, highlight, redact, text, step, pen ("points"). Colors: red, amber,
 /// blue, green, purple, white. Sizes: thin, medium, thick.
 public enum MarkSpec {
     public struct Failure: Error, LocalizedError {
@@ -33,7 +33,7 @@ public enum MarkSpec {
             guard let name = o["tool"] as? String,
                   let tool = Tool.allCases.first(where: { $0.title.lowercased() == name.lowercased() }),
                   tool != .select, tool != .crop else {
-                throw Failure(message: "Mark \(i + 1): tool must be arrow, box, ellipse, highlight, redact, text, step or pen.")
+                throw Failure(message: "Mark \(i + 1): tool must be arrow, line, box, ellipse, highlight, redact, text, step or pen.")
             }
             let colorName = (o["color"] as? String)?.lowercased() ?? (tool == .highlight ? "amber" : "red")
             guard let c = colors[colorName] else { throw Failure(message: "Mark \(i + 1): unknown color \(colorName).") }
@@ -41,6 +41,11 @@ public enum MarkSpec {
             let size = ["thin": StrokeSize.thin, "medium": .medium, "thick": .thick][(o["size"] as? String)?.lowercased() ?? "medium"] ?? .medium
             let text = o["text"] as? String ?? ""
             switch tool {
+            case .line:
+                let a = try point(o["from"], "from", i)
+                let b = try point(o["to"], "to", i)
+                guard a != b else { throw Failure(message: "A line needs two different endpoints.") }
+                return Mark(tool: .line, color: color, size: size, start: a, end: b)
             case .arrow:
                 return Mark(tool: .arrow, color: color, size: size, start: try point(o["from"], "from", i),
                             end: try point(o["to"], "to", i), text: text, bend: CGFloat(numbers(o["bend"])?.first ?? 0))
