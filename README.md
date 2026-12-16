@@ -125,7 +125,6 @@ the capture. You can assign a shortcut in Settings. If two actions share it, Cap
 On a Mac, press **L** and drag to draw a straight line. Hold **Shift** for horizontal, vertical
 or 45° lines. Start near either end to join the next segment. Hold **⌘** to place it freely.
 Press **V** and drag either end of the line you just drew. Click an older line to edit it.
-With Pen, **Shift**-drag draws a straight line and leaves Pen ready for the next stroke.
 
 On a Mac, press **H** to draw a freehand highlight. Hold **Shift** before drawing a horizontal
 line or **Option** for an area. Use **[** and **]** to change thickness.

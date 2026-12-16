@@ -152,18 +152,24 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     /// Join adjacent segments exactly, without binding their later edits together.
-    private func linePoint(_ p: CGPoint, _ e: NSEvent, excluding id: UUID? = nil) -> CGPoint {
+    private func linePoint(_ p: CGPoint, _ e: NSEvent, from fixed: CGPoint? = nil, excluding id: UUID? = nil) -> CGPoint {
         guides = []
         guard !e.modifierFlags.contains(.command) else { return p }
         var nearest: CGPoint?
         var reach = 7 * pixelsPerPoint
         for mark in doc.marks where mark.tool == .line && mark.id != id {
-            for end in [mark.start, mark.end] {
+            for end in [mark.start, mark.end] where end != fixed {
                 let distance = hypot(p.x - end.x, p.y - end.y)
                 if distance <= reach { nearest = end; reach = distance }
             }
         }
-        return nearest ?? snapped(p, e, excluding: id.map { [$0] } ?? [])
+        let q = nearest ?? snapped(p, e, excluding: id.map { [$0] } ?? [])
+        // A short segment must not collapse onto its own start, even on an image guide.
+        if let fixed, hypot(q.x - fixed.x, q.y - fixed.y) <= 3 * pixelsPerPoint {
+            guides = []
+            return p
+        }
+        return q
     }
 
     /// Where an arrow end at `p` attaches: the mark under it, outlined while dragging.
@@ -176,7 +182,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func handleIndex(at p: CGPoint) -> Int? {
         guard let m = live ?? selectedMark else { return nil }
         let reach = 7 * pixelsPerPoint
-        return handles(of: m).firstIndex { hypot($0.x - p.x, $0.y - p.y) <= reach }
+        let h = handles(of: m)
+        func distance(_ i: Int) -> CGFloat { hypot(h[i].x - p.x, h[i].y - p.y) }
+        guard let i = h.indices.min(by: { distance($0) < distance($1) }), distance(i) <= reach else { return nil }
+        return i
     }
 
     // MARK: Drawing
@@ -310,8 +319,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let tolerance = 8 * pixelsPerPoint
         if e.clickCount == 2, tool != .step, tool != .crop, tool != .pen, tool != .line, tool != .highlight, labelArrow(at: p) { return }
         // Start the next segment at the previous endpoint. Select edits existing handles.
-        let drawingLine = tool == .line || (tool == .pen && e.modifierFlags.contains(.shift))
-        if drawingLine {
+        if tool == .line {
             selectedID = nil
             dragOrigin = p
             let start = linePoint(p, e)
@@ -412,7 +420,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 if i == 0 { m.startBinding = b } else { m.endBinding = b }
                 live = m
             } else if base.tool == .line {
-                live = moving(base, handle: i, to: shift ? p : linePoint(p, e, excluding: base.id))
+                let fixed = i == 0 ? base.end : base.start
+                let end = shift ? p : linePoint(p, e, from: fixed, excluding: base.id)
+                if end != fixed { live = moving(base, handle: i, to: end) }
             } else if base.tool == .text {
                 live = moving(base, handle: i, to: p)
             } else {
@@ -443,7 +453,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             return
         }
         guard var d = draft else { return }
-        if tool == .pen, d.tool != .line {
+        if tool == .pen {
             drawPen(to: p, e)
             return
         }
@@ -456,7 +466,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             p = d.tool.hasEndpoints ? Geometry.snap45(from: d.start, to: p) : Geometry.square(from: d.start, to: p)
             guides = []
         } else if d.tool == .line {
-            p = linePoint(p, e)
+            p = linePoint(p, e, from: d.start)
         } else if d.endBinding == nil {
             p = snapped(p, e, excluding: [])
         }
@@ -542,15 +552,16 @@ final class CanvasView: NSView, NSTextViewDelegate {
             let p = imagePoint(e)
             guard hypot(p.x - origin.x, p.y - origin.y) > 3 * pixelsPerPoint else { return }
         }
-        if tool == .pen, d.tool != .line {
+        if tool == .pen {
+            // A stroke stays unselected, so writing doesn't flash an outline after every line.
             endPenHold()
-        } else if hypot(d.end.x - d.start.x, d.end.y - d.start.y) <= 3 * pixelsPerPoint {
-            return
+            doc.add(d)
+            changed()
+        } else if hypot(d.end.x - d.start.x, d.end.y - d.start.y) > 3 * pixelsPerPoint {
+            doc.add(d)
+            selectedID = d.id
+            changed()
         }
-        doc.add(d)
-        // Pen stays ready to draw, even when the next stroke starts at the last endpoint.
-        if tool != .pen { selectedID = d.id }
-        changed()
     }
 
     // MARK: Pen
@@ -918,8 +929,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     /// A tool change or undo cancels the unfinished gesture, including its eventual release.
     private func resetPress() {
-        if highlight != nil {
+        if highlight != nil || draft?.tool == .line {
             highlight = nil
+            guides = []
             draft = nil
             frozenLayout = nil
             dragLimit = nil

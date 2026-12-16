@@ -242,7 +242,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let t = Tool.allCases[i]
         let name = switch t {
         case .line: "Line. Shift snaps to 45°. Use Select to move either end."
-        case .pen: "Pen. Shift-drag for a straight line."
         case .highlight: "Draw a highlight. Shift for a line, Option for an area."
         case .arrow: "Arrow. Double-click to label, ⌥R to reverse."
         case .text: "Text. Right-click a label for plain text."
@@ -280,7 +279,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let keys = settings.resolvedToolKeys
         let labels = Tool.allCases.map { "\($0.title) (\((keys[$0] ?? $0.rawValue).uppercased()))" }
         canvas.setAccessibilityHelp("Draw with the selected tool. \(labels.joined(separator: ", ")). "
-            + "Shift snaps lines and arrows to 45°. Shift-drag with Pen for a straight line. "
+            + "Shift snaps lines and arrows to 45°. "
             + "With Highlight, hold Shift for a line or Option for an area. Right-click to add text or reverse an arrow.")
         for (i, t) in Tool.allCases.enumerated() {
             let label = labels[i]
