@@ -273,7 +273,10 @@ public enum Renderer {
             ctx.setStrokeColor(m.color.cgColor)
             ctx.setLineWidth(w)
             ctx.setLineCap(.round)
-            ctx.strokeLineSegments(between: [m.start, m.end])
+            ctx.move(to: m.start)
+            if m.bend == 0 { ctx.addLine(to: m.end) }
+            else { ctx.addQuadCurve(to: m.end, control: m.control) }
+            ctx.strokePath()
         case .arrow:
             drawArrow(m, width: w, in: ctx)
             if let label = arrowLabel(of: m, imageWidth: imageWidth) {

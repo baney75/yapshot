@@ -45,7 +45,15 @@ public enum MarkSpec {
                 let a = try point(o["from"], "from", i)
                 let b = try point(o["to"], "to", i)
                 guard a != b else { throw Failure(message: "A line needs two different endpoints.") }
-                return Mark(tool: .line, color: color, size: size, start: a, end: b)
+                var mark = Mark(tool: .line, color: color, size: size, start: a, end: b)
+                if let raw = o["bend"] {
+                    guard let value = raw as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                          abs(value.doubleValue) <= Double(max(imageHeight, imageWidth ?? 0)) else {
+                        throw Failure(message: "Line bend must be a number within the longest image dimension.")
+                    }
+                    mark.bend = CGFloat(value.doubleValue)
+                }
+                return mark
             case .arrow:
                 return Mark(tool: .arrow, color: color, size: size, start: try point(o["from"], "from", i),
                             end: try point(o["to"], "to", i), text: text, bend: CGFloat(numbers(o["bend"])?.first ?? 0))

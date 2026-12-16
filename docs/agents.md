@@ -50,6 +50,10 @@ Image pixels, origin at the top left:
  {"tool": "redact", "rect": [600, 20, 180, 30]}]
 ```
 
+On Mac, add `"bend": 30` to a line to move its center 30 pixels to the left of its direction of
+travel (up for a left-to-right line). Negative values bend the other way. Omit it for a straight line.
+The largest allowed offset is the length of the longer side of the source image.
+
 Tools: line (Mac), arrow, box, ellipse, highlight, redact, text, step, pen (`points`). Colors: red, amber,
 blue, green, purple, white. Sizes: thin, medium, thick.
 

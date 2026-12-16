@@ -109,7 +109,7 @@ public struct Mark: Identifiable, Equatable, Sendable {
     /// The marks an arrow's ends are attached to.
     public var startBinding: Binding?
     public var endBinding: Binding?
-    /// How far an arrow's middle sits off the straight line between its ends, in image pixels, to the
+    /// How far a line or arrow's middle sits off the straight line between its ends, in image pixels, to the
     /// left of the direction it points. 0 is straight. Kept relative so a curve keeps its shape when
     /// an attached end moves.
     public var bend: CGFloat
@@ -150,6 +150,7 @@ public struct Mark: Identifiable, Equatable, Sendable {
     }
 
     public var rect: CGRect {
+        if tool == .line, bend != 0 { return curveBounds }
         if tool == .pen || brush != nil, let first = points.first {
             let box = points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
             guard let brush else { return box }
@@ -160,12 +161,11 @@ public struct Mark: Identifiable, Equatable, Sendable {
                width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
-    /// Grab points for resizing: the two ends and the middle of an arrow, the four corners of a shape.
+    /// Grab points for resizing: the ends and middle of a line or arrow, the four corners of a shape.
     /// Text has its own handles (see `Renderer.handles`); steps use the size control.
     public var handles: [CGPoint] {
         switch tool {
-        case .arrow: [start, end, midpoint]
-        case .line: [start, end]
+        case .arrow, .line: [start, end, midpoint]
         case .highlight where brush != nil: []
         case .box, .ellipse, .highlight, .redact:
             [start, end, CGPoint(x: start.x, y: end.y), CGPoint(x: end.x, y: start.y)]
@@ -227,9 +227,9 @@ public struct Mark: Identifiable, Equatable, Sendable {
     }
 }
 
-// MARK: Arrow geometry
+// MARK: Line and arrow geometry
 
-/// An arrow is a quadratic curve from `start` to `end` whose middle sits `bend` pixels off the chord.
+/// A line or arrow is a quadratic curve from `start` to `end` whose middle sits `bend` pixels off the chord.
 extension Mark {
     /// The unit vector to the left of the chord, or zero for an arrow with no length.
     var normal: CGPoint {
@@ -245,7 +245,7 @@ extension Mark {
         return CGPoint(x: c.x + n.x * bend * 2, y: c.y + n.y * bend * 2)
     }
 
-    /// The point halfway along the arrow: where its label sits and where its curve handle is.
+    /// The center handle and the anchor for an optional arrow label.
     public var midpoint: CGPoint {
         let n = normal, c = chordMidpoint
         return CGPoint(x: c.x + n.x * bend, y: c.y + n.y * bend)
@@ -263,13 +263,13 @@ extension Mark {
         bend == 0 ? [start, end] : (0...32).map { point(at: CGFloat($0) / 32) }
     }
 
-    /// The box around the arrow's line, curve included.
+    /// The box around the stroke, curve included.
     public var curveBounds: CGRect {
         let pts = curvePoints
         return pts.dropFirst().reduce(CGRect(origin: pts[0], size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
     }
 
-    /// The bend that puts the arrow's middle at the point on the curve's axis nearest `p`.
+    /// Project the pointer onto the perpendicular through the middle of the chord.
     public func bend(through p: CGPoint) -> CGFloat {
         let n = normal, c = chordMidpoint
         return (p.x - c.x) * n.x + (p.y - c.y) * n.y
@@ -755,13 +755,14 @@ public enum Geometry {
     /// Distance from a point to a mark's visible shape (0 when inside filled shapes).
     public static func distance(from p: CGPoint, to m: Mark, imageWidth: Int) -> CGFloat {
         switch m.tool {
-        case .line:
+        case .line where m.bend == 0:
             return max(0, segmentDistance(p, m.start, m.end) - m.size.width(forImageWidth: imageWidth) / 2)
-        case .arrow:
+        case .line, .arrow:
             if let label = Renderer.arrowLabel(of: m, imageWidth: imageWidth),
                Renderer.textOrStepRect(label, imageWidth: imageWidth).contains(p) { return 0 }
             let pts = m.curvePoints
-            return zip(pts, pts.dropFirst()).map { segmentDistance(p, $0, $1) }.min() ?? .infinity
+            let distance = zip(pts, pts.dropFirst()).map { segmentDistance(p, $0, $1) }.min() ?? .infinity
+            return m.tool == .line ? max(0, distance - m.size.width(forImageWidth: imageWidth) / 2) : distance
         case .highlight where m.brush != nil, .pen:
             let pts = m.points
             let half = (m.brush?.width(m.size) ?? m.size.width(forImageWidth: imageWidth)) / 2
